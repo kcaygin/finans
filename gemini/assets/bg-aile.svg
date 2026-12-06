@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B192C"/>
+      <stop offset="55%" stop-color="#112E3B"/>
+      <stop offset="100%" stop-color="#173D38"/>
+    </linearGradient>
+    <radialGradient id="sunrise" cx="630" cy="210" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#2BB686" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B192C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldArc" x1="420" y1="410" x2="740" y2="95" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2BB686" stop-opacity="0.35"/>
+      <stop offset="50%" stop-color="#DFB464" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FEF3C7" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="tealArc" x1="440" y1="420" x2="770" y2="165" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.3"/>
+      <stop offset="55%" stop-color="#2BB686" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#A7F3D0" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="450" fill="url(#sky)"/>
+  <rect width="800" height="450" fill="url(#sunrise)"/>
+
+  <!-- 5 intertwined upward growth paths representing the family growing together -->
+  <path d="M430 430 C505 335, 560 250, 625 110" stroke="url(#goldArc)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M465 430 C540 345, 600 285, 685 135" stroke="url(#tealArc)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M500 430 C570 360, 635 315, 735 185" stroke="url(#goldArc)" stroke-width="3.2" stroke-opacity="0.85" stroke-linecap="round"/>
+  <path d="M405 430 C480 325, 520 225, 565 135" stroke="url(#tealArc)" stroke-width="3" stroke-opacity="0.75" stroke-linecap="round"/>
+  <path d="M535 430 C600 375, 665 345, 765 245" stroke="#FDA4AF" stroke-opacity="0.65" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Unity ring & glowing family nodes -->
+  <circle cx="625" cy="245" r="88" stroke="#DFB464" stroke-opacity="0.22" stroke-width="1.5"/>
+  <circle cx="625" cy="245" r="56" stroke="#2BB686" stroke-opacity="0.25" stroke-width="1.5"/>
+  <circle cx="625" cy="110" r="6" fill="#FEF3C7"/>
+  <circle cx="685" cy="135" r="5.5" fill="#A7F3D0"/>
+  <circle cx="735" cy="185" r="5" fill="#FDE68A"/>
+  <circle cx="565" cy="135" r="5" fill="#93C5FD"/>
+  <circle cx="765" cy="245" r="4.5" fill="#FDA4AF"/>
+</svg>

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1528"/>
+      <stop offset="55%" stop-color="#112240"/>
+      <stop offset="100%" stop-color="#081C24"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="370" cy="135" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2BB686" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#DFB464" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B1528" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="180" y1="340" x2="405" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8963E"/>
+      <stop offset="50%" stop-color="#DFB464"/>
+      <stop offset="100%" stop-color="#FDE6A6"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="240" x2="0" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2BB686" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#2BB686" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <rect x="10" y="10" width="492" height="492" rx="102" stroke="#DFB464" stroke-opacity="0.28" stroke-width="3"/>
+
+  <!-- Subtle ascending financial bars -->
+  <rect x="122" y="328" width="38" height="92" rx="10" fill="url(#bar)"/>
+  <rect x="180" y="284" width="38" height="136" rx="10" fill="url(#bar)"/>
+  <rect x="238" y="236" width="38" height="184" rx="10" fill="url(#bar)"/>
+
+  <!-- Monogram K stem + lower leg -->
+  <path d="M132 132C132 123.163 139.163 116 148 116H172C180.837 116 188 123.163 188 132V380C188 388.837 180.837 396 172 396H148C139.163 396 132 388.837 132 380V132Z" fill="#F8FAFC"/>
+  <path d="M226 268L348 390C354.2 396.2 364.3 396.2 370.5 390L382 378.5C388.2 372.3 388.2 362.2 382 356L264 238L226 268Z" fill="#E2E8F0"/>
+
+  <!-- Upward golden financial trend arrow forming K's upper arm -->
+  <path d="M196 274L356 136" stroke="url(#gold)" stroke-width="44" stroke-linecap="round"/>
+  <path d="M294 126H376C384.8 126 392 133.2 392 142V224" stroke="url(#gold)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="382" cy="136" r="10" fill="#2BB686"/>
+</svg>

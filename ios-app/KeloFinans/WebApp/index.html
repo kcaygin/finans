@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KFT Atelier">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#090B10">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png?v=24">
+  <link rel="icon" type="image/png" href="./assets/icon-192.png?v=24">
+  <link rel="stylesheet" href="./css/app.css?v=40">
+  <title>Kürşat Finans — Atelier Wealth</title>
+</head>
+<body>
+  <div id="app">
+    <!-- Masaüstü Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="emblem-wrap">
+          <img src="./assets/icon-192.png?v=24" alt="KFT" class="brand-logo">
+          <span class="sync-badge" id="syncDotSide"></span>
+        </div>
+        <div>
+          <div class="sidebar-title">Kürşat Finans</div>
+          <div class="sidebar-sub" id="syncLabelSide">Atelier Wealth</div>
+        </div>
+      </div>
+
+      <div class="sidebar-person-wrap">
+        <button type="button" class="person-pill" id="personSwitcherSide">
+          <span id="personLabelSide">Tüm Aile</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+
+      <button type="button" class="sidebar-cta" id="quickAddSideBtn">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Yeni İşlem</span>
+      </button>
+
+      <nav class="sidebar-nav" aria-label="Ana menü">
+        <button type="button" class="dock-tab active" data-view="kasa">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5 12 4l9 6.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+          <span>Kasa</span>
+        </button>
+        <button type="button" class="dock-tab" data-view="portfoy">
+          <svg viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v5.5c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6.5"/><path d="M5 12v5.5c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V12"/></svg>
+          <span>Portföy</span>
+        </button>
+        <button type="button" class="dock-tab" data-view="akis">
+          <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+          <span>Akış</span>
+        </button>
+        <button type="button" class="dock-tab" data-view="icgoru">
+          <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+          <span>İçgörü</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-tools">
+        <button type="button" class="circle-btn" id="syncBtnSide" title="Şimdi Eşitle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        </button>
+        <button type="button" class="circle-btn" id="privacyBtnSide" title="Gizlilik Modu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button type="button" class="circle-btn" id="themeBtnSide" title="Tema"></button>
+        <button type="button" class="circle-btn" id="settingsBtnSide" title="Ayarlar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5c.04-.5.04-1 0-1.5l1.9-1.4-2-3.4-2.2.8c-.4-.3-.8-.6-1.3-.8l-.3-2.3H9.5l-.3 2.3c-.5.2-.9.5-1.3.8l-2.2-.8-2 3.4L5.6 12c-.04.5-.04 1 0 1.5l-1.9 1.4 2 3.4 2.2-.8c.4.3.8.6 1.3.8l.3 2.3h4.9l.3-2.3c.5-.2.9-.5 1.3-.8l2.2.8 2-3.4-1.9-1.4Z"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-links">
+        <a href="../yedek/" class="side-link"><span>Eski Sürüm Yedeği</span><span>↗</span></a>
+        <a href="../" class="side-link"><span>Diğer Sürüm</span><span>↗</span></a>
+      </div>
+    </aside>
+
+    <!-- Minimalist Mobil Üst Bar -->
+    <header class="topbar">
+      <div class="brand-switcher">
+        <div class="emblem-wrap" id="syncTapTop" title="Senkron durumu">
+          <img src="./assets/icon-192.png?v=24" alt="KFT" class="brand-logo">
+          <span class="sync-badge" id="syncDotTop"></span>
+        </div>
+        <button type="button" class="person-pill" id="personSwitcherTop">
+          <span id="personLabelTop">Tüm Aile</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="circle-btn" id="privacyBtnTop" title="Tutarları Gizle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button type="button" class="circle-btn" id="settingsBtnTop" title="Menü ve Ayarlar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/><circle cx="5" cy="12" r="1.4"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <div id="syncBanner" class="banner"></div>
+
+      <!-- 1. KASA (ANA EKRAN) -->
+      <section id="view-kasa" class="view active">
+        <div class="kasa-layout">
+          <h1 class="kasa-title">Kasa</h1>
+          <div class="kasa-overview">
+            <div class="wealth-card">
+              <div class="wealth-top">
+                <div class="wealth-label" id="heroTitleLabel">Net Servet</div>
+                <button type="button" class="wealth-pill-btn num" id="currencyToggleBtn">₺ TRY</button>
+              </div>
+              <div class="wealth-amount num" id="heroNetWorth">₺0<span class="krs">,00</span></div>
+              <div class="wealth-sub num" id="heroSubLine">Ana Para ₺0 · Açık K/Z +₺0</div>
+              <div class="wealth-meta num" id="heroMetaLine"></div>
+
+              <div class="wealth-art" aria-hidden="true"></div>
+            </div>
+              <div class="wealth-telemetry">
+                <button type="button" class="telemetry-pill" id="kpiCashBtn">
+                  <span class="t-lbl">Nakit</span><span class="num" id="kpiCashVal">₺0</span>
+                </button>
+                <button type="button" class="telemetry-pill" id="kpiPortfolioBtn">
+                  <span class="t-lbl">Portföy</span><span class="num" id="kpiPortfolioVal">₺0</span>
+                </button>
+                <button type="button" class="telemetry-pill" id="kpiMonthBtn">
+                  <span class="t-lbl">Bu Ay</span><span class="num" id="kpiMonthVal">+₺0</span>
+                </button>
+              </div>
+          </div>
+
+          <section class="kasa-invest-summary" aria-label="Yatırım Performansı">
+            <div class="card invest-summary-card" id="investSummaryCard"></div>
+          </section>
+
+          <section class="kasa-actions" aria-labelledby="quickActionsTitle">
+            <h2 id="quickActionsTitle">Hızlı işlemler</h2>
+            <div id="familyMembersGrid" class="accounts-grid" style="display:none;"></div>
+            <div class="action-ribbon" id="kasaActionRibbon">
+              <button type="button" class="ribbon-btn" data-qa="gider">
+                <span class="ribbon-ico exp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
+                <span>Gider ekle</span>
+              </button>
+              <button type="button" class="ribbon-btn" data-qa="gelir">
+                <span class="ribbon-ico inc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+                <span>Gelir ekle</span>
+              </button>
+              <button type="button" class="ribbon-btn" data-qa="transfer">
+                <span class="ribbon-ico trf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg></span>
+                <span>Transfer</span>
+              </button>
+              <button type="button" class="ribbon-btn" id="qaBuyAssetBtn">
+                <span class="ribbon-ico inv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5Z"/></svg></span>
+                <span>Varlık al</span>
+              </button>
+            </div>
+
+          </section>
+
+          <section class="kasa-allocation" aria-labelledby="allocationTitle">
+            <h2 id="allocationTitle">Varlık dağılımı</h2>
+            <div class="alloc-card" id="allocCard"></div>
+          </section>
+
+          <section class="kasa-accounts">
+            <div class="section-head">
+              <h2>Hesaplar</h2>
+              <button type="button" class="text-link" id="addAccountBtn">+ Ekle</button>
+            </div>
+            <div class="account-rail" id="accountRail"></div>
+
+          </section>
+
+          <section class="kasa-debts">
+            <div class="section-head" id="debtSectionHead">
+              <h2>Borçlar & Kartlar</h2>
+              <button type="button" class="text-link" id="addDebtBtn">+ Borç Ekle</button>
+            </div>
+            <div id="debtStrip"></div>
+
+          </section>
+
+          <section class="kasa-recent">
+            <div class="section-head">
+              <h2>Son hareketler</h2>
+              <button type="button" class="text-link" id="goAllAkisBtn">Tümü ↗</button>
+            </div>
+            <div class="surface-card">
+              <div class="tx-list" id="recentList"></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- 2. PORTFÖY (BİRİKİM VİTRİNİ) -->
+      <section id="view-portfoy" class="view">
+        <div class="surface-card" id="portfoyHeroCard"></div>
+
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;">
+          <div class="segmented" id="portfoyFilterTabs" style="flex:1;min-width:240px;">
+            <button type="button" data-pf="all" class="active">Tümü</button>
+            <button type="button" data-pf="metal">Maden</button>
+            <button type="button" data-pf="fund">Fon</button>
+            <button type="button" data-pf="sales">Satışlar</button>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-ghost" id="portfoyPricesBtn" style="min-height:40px;padding:8px 12px;font-size:12.5px;">↻ Kurlar</button>
+            <button type="button" class="btn-primary gold" id="portfoyAddBtn" style="margin-top:0;width:auto;min-height:40px;padding:8px 14px;font-size:12.5px;">+ Alış</button>
+          </div>
+        </div>
+
+        <div class="bento-2" style="margin-top:14px;">
+          <div class="surface-card" style="padding:6px 14px;">
+            <div class="tx-list" id="portfoyList"></div>
+          </div>
+          <div>
+            <div class="surface-card" id="portfoyAllocCard"></div>
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-top:14px;">
+          <div class="card-title">Hesap Bazlı Kâr / Zarar</div>
+          <div id="portfoySourcePerfBox"></div>
+        </div>
+      </section>
+
+      <!-- 3. AKIŞ (AKILLI DEFTER & MUTABAKAT) -->
+      <section id="view-akis" class="view">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="search" id="recordSearchInput" placeholder="Not, kategori veya hesap ara…" style="flex:1;min-width:190px;min-height:42px;background:var(--surface);border:1px solid var(--hairline);border-radius:13px;padding:9px 14px;font-size:14px;color:var(--ink);font-family:inherit;">
+          <button type="button" class="btn-ghost" id="importCsvBtn" style="min-height:42px;padding:8px 12px;font-size:12.5px;">Ekstre</button>
+          <button type="button" class="btn-ghost" id="exportCsvBtn" style="min-height:42px;padding:8px 12px;font-size:12.5px;">CSV</button>
+        </div>
+
+        <div class="chips" id="recordChips" style="margin-top:10px;">
+          <button type="button" class="chip active" data-rf="all">Tümü</button>
+          <button type="button" class="chip" data-rf="gider">Gider</button>
+          <button type="button" class="chip" data-rf="gelir">Gelir</button>
+          <button type="button" class="chip" data-rf="transfer">Transfer</button>
+        </div>
+
+        <div id="recordsList" style="margin-top:10px;"></div>
+      </section>
+
+      <!-- 4. İÇGÖRÜ (ANALİZ & AYLIK KAPANIŞ) -->
+      <section id="view-icgoru" class="view">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div class="chips" id="periodChips">
+            <button type="button" class="chip active" data-period="thisMonth">Bu Ay</button>
+            <button type="button" class="chip" data-period="lastMonth">Geçen Ay</button>
+            <button type="button" class="chip" data-period="thisYear">Bu Yıl</button>
+            <button type="button" class="chip" data-period="all">Tümü</button>
+          </div>
+          <div class="chips" id="scopeChips">
+            <button type="button" class="chip active" data-scope="spender">Harcayan</button>
+            <button type="button" class="chip" data-scope="account">Hesap Sahibi</button>
+          </div>
+        </div>
+
+        <div class="stat-row" style="margin-top:14px;">
+          <div class="stat-tile"><div class="l">Dönem Geliri</div><div class="v num income" id="repIncome">₺0</div></div>
+          <div class="stat-tile"><div class="l">Dönem Gideri</div><div class="v num expense" id="repExpense">₺0</div></div>
+          <div class="stat-tile"><div class="l">Net Akış</div><div class="v num" id="repNet">₺0</div></div>
+          <div class="stat-tile"><div class="l">6 Ay Tasarruf</div><div class="v num" id="anSavingsRate">%0</div></div>
+        </div>
+
+        <div class="bento-2" style="margin-top:14px;">
+          <div class="surface-card">
+            <div class="card-title">Son 6 Ay Nakit Akışı (Yatırım Transferi Hariç)</div>
+            <div id="monthlyTrendChart"></div>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-title">
+              <span>Aylık Kapanış</span>
+              <input type="month" id="monthlyClosePicker" style="border:1px solid var(--hairline);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:4px 8px;font-size:12px;font-family:inherit;">
+            </div>
+            <div id="monthlyCloseBox"></div>
+          </div>
+        </div>
+
+        <div class="bento-2" style="margin-top:14px;">
+          <div class="surface-card">
+            <div class="card-title">Harcama Kategorileri</div>
+            <div id="categoryBars"></div>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-title">Bankaya Göre Maden (Normalize)</div>
+            <div id="bankBars"></div>
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-top:14px;">
+          <div class="card-title">Kaynağa Göre Yatırım Getirisi</div>
+          <div id="sourcePerfBox"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Yüzen Cam Alt Dock (Mobil) -->
+    <div class="dock-wrap">
+      <nav class="dock" aria-label="Alt navigasyon">
+        <button type="button" class="dock-tab active" data-view="kasa">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5 12 4l9 6.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+          <span>Kasa</span>
+        </button>
+        <button type="button" class="dock-tab" data-view="portfoy">
+          <svg viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v5.5c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6.5"/><path d="M5 12v5.5c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V12"/></svg>
+          <span>Portföy</span>
+        </button>
+        <button type="button" class="dock-fab" id="dockFabBtn" aria-label="Yeni işlem ekle">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="dock-tab" data-view="akis">
+          <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+          <span>Akış</span>
+        </button>
+        <button type="button" class="dock-tab" data-view="icgoru">
+          <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+          <span>İçgörü</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet / Modal -->
+  <div class="overlay" id="sheetOverlay" role="dialog" aria-modal="true">
+    <div class="sheet" id="sheetContent"></div>
+  </div>
+
+  <!-- Opsiyonel PIN Kilidi -->
+  <div class="pin-lock" id="pinLockScreen">
+    <div class="pin-box">
+      <img src="./assets/icon-192.png" alt="KFT" class="brand-logo" style="width:52px;height:52px;margin:0 auto 12px;border-radius:14px;">
+      <div class="sheet-title">Kürşat Finans Kilitli</div>
+      <div class="field-hint" style="margin-bottom:14px;">Devam etmek için 4 haneli PIN kodunu gir.</div>
+      <input type="password" inputmode="numeric" maxlength="4" id="pinUnlockInput" class="num-input" placeholder="••••" style="width:100%;text-align:center;min-height:48px;border-radius:13px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);">
+      <div id="pinUnlockErr" style="color:var(--expense);font-size:12px;margin-top:8px;min-height:16px;"></div>
+      <button type="button" class="btn-primary" id="pinUnlockBtn">Kilidi Aç</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js?v=51"></script></script></script></script></script></script></script></script></script></script></script></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+/.local-backup/
+.DS_Store
+seed-data.json
+ios-app/KeloFinans/WebApp/seed-data.json

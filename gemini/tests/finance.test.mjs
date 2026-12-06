@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { GithubApi, StoreLayer } from '../js/store.js';
+
 import {
   parseMoneyInput,
   computePotBalance,
@@ -12,6 +14,8 @@ import {
   computeMetalLedger,
   analyzeBankPrices,
   matchFetchedPrices,
+  matchFetchedFundPrices,
+  applyPriceBaselineUpdate,
   computeOverview,
   principalBySource,
   unifiedEntries,
@@ -209,4 +213,184 @@ test('Aylık kapanış mutabakatı: ay başı + gelir - gider - transfer = ay so
   assert.equal(mc.monthExpense, 2500);
   assert.equal(mc.monthTransferOut, 3000);
   assert.equal(mc.closingCash, 9500);
+});
+
+test("Salt okunur GitHub test modu: veri çeker ama GitHub'a asla yazmaz", async () => {
+  const api = new GithubApi({ owner: 'u', repo: 'r', token: 't' }, { readOnly: true });
+  await assert.rejects(() => api.saveData({ people: [] }), /Salt okunur test modunda/);
+
+  let saveCalls = 0;
+  const mockReadOnlyGh = {
+    readOnly: true,
+    async fetchData() {
+      return {
+        people: [{ id: 'p_gh', name: 'GitHub Kişisi', archived: false }],
+        income_types: [],
+        expense_categories: [],
+        income_entries: [],
+        expense_entries: [],
+        savings_holdings: [],
+        material_prices: [],
+        fund_lots: [],
+        fund_sales: [],
+        fund_prices: [],
+        transfers: [],
+        metal_sales: [],
+        debts: [],
+        snapshots: [],
+        fund_configs: []
+      };
+    },
+    async saveData() {
+      saveCalls++;
+    }
+  };
+
+  const store = new StoreLayer(mockReadOnlyGh);
+  await store.initFromGithub();
+  assert.equal(store.syncStatus, 'readonly');
+  assert.equal(store.list('people')[0].name, 'GitHub Kişisi');
+
+  await store.transaction(draft => {
+    draft.people.push({ id: 'p_local', name: 'Yerel Test Kişisi', archived: false });
+  }, 'yerel test');
+
+  assert.equal(store.list('people').length, 2);
+  assert.equal(saveCalls, 0);
+  assert.equal(store.syncStatus, 'readonly');
+});
+
+test('Gerçek banka stopajı ve aile içi kesinti payı ayrı hesaplanır', () => {
+  const state = baseState();
+  state.fundLots.push(
+    { id: 'father-lot', personId: 'p2', fundName: 'EP1', quantity: 100, purchasePrice: 2, purchaseDate: '2026-10-20' },
+    { id: 'child-lot', personId: 'p1', fundName: 'EP1', quantity: 20, purchasePrice: 5, purchaseDate: '2026-11-20' }
+  );
+  const sale = { id: 'sale', personId: 'p1', fundName: 'EP1', quantity: 20, salePrice: 5.01, saleDate: '2026-11-25', confirmStopaj: true };
+  state.fundSales.push(sale);
+  assert.equal(computeFundLedger(state).sales[0].stopajPending, true);
+  assert.equal(computeOverview(state).fundRealizedProfit, 0);
+  Object.assign(sale, { actualStopaj: 6.02, sharedStopaj: 6.02, stopajPayerPersonId: 'p2' });
+  const ledger = computeFundLedger(state);
+  assert.equal(ledger.sales[0].netProceeds, 94.18);
+  assert.equal(ledger.sales[0].netProfit, 0.20);
+  assert.equal(ledger.lots.find(lot => lot.personId === 'p2').remaining, 100);
+  assert.equal(computeOverview(state, 'p1').fundRealizedProfit, 0.20);
+  assert.equal(computeOverview(state, 'p2').fundRealizedProfit, -6.02);
+  assert.equal(computeOverview(state, 'all').fundRealizedProfit, -5.82);
+  Object.assign(sale, { actualStopaj: 0, sharedStopaj: 0 });
+  assert.equal(computeFundLedger(state).sales[0].stopajPending, false);
+  assert.equal(computeFundLedger(state).sales[0].netProceeds, 100.20);
+});
+
+test('Çift-FIFO (Çoklu Lot): Baba 3 parça + Kürşat 2 parça EP1 alım-satımında banka stopajı ve mahsup bakiyesi', () => {
+  const s = baseState();
+  s.fundConfigs = [{ id: 'fc1', fundName: 'EP1', stopajRate: 0.15 }];
+  s.fundLots.push(
+    { id: 'b1', personId: 'p2', fundName: 'EP1', quantity: 4000, purchasePrice: 1.00, purchaseDate: '2026-10-01' },
+    { id: 'b2', personId: 'p2', fundName: 'EP1', quantity: 4000, purchasePrice: 1.50, purchaseDate: '2026-10-05' },
+    { id: 'b3', personId: 'p2', fundName: 'EP1', quantity: 2000, purchasePrice: 1.75, purchaseDate: '2026-10-10' },
+    { id: 'k1', personId: 'p1', fundName: 'EP1', quantity: 3000, purchasePrice: 1.60, purchaseDate: '2026-10-12' },
+    { id: 'k2', personId: 'p1', fundName: 'EP1', quantity: 2000, purchasePrice: 2.00, purchaseDate: '2026-10-15' }
+  );
+
+  // Kürşat satış öncesi canlı önizleme
+  const pv = previewFundSale(s, 'p1', 'EP1', 5000, 2.50);
+  assert.equal(pv.ok, true);
+  assert.equal(pv.costBasis, 8800);
+  assert.equal(pv.stopaj, 555);
+  assert.equal(pv.bankCostBasis, 5500);
+  assert.equal(pv.bankEstimatedStopaj, 1050);
+  assert.equal(pv.taxOffsetDelta, 495);
+
+  // 1. Satış: Kürşat 5000 adet @ 2.50 TL satar
+  s.fundSales.push({ id: 's_kursat', personId: 'p1', fundName: 'EP1', quantity: 5000, salePrice: 2.50, saleDate: '2026-11-01' });
+  const l1 = computeFundLedger(s);
+  assert.equal(l1.sales[0].estimatedStopaj, 555);
+  assert.equal(l1.sales[0].bankEstimatedStopaj, 1050);
+  assert.equal(l1.sales[0].taxOffsetDelta, 495);
+  assert.equal(l1.stopajOffsetByPerson.p1, 495);
+  assert.equal(l1.lotById.get('b1').remaining, 4000);
+  assert.equal(l1.lotById.get('b1').taxRemaining, 0);
+  assert.equal(l1.lotById.get('b2').taxRemaining, 3000);
+
+  // 2. Satış: Baba kalan 10000 adetini @ 2.50 TL satar → banka yüksek maliyetli lotları tüketir, aile içi net fark sıfırlanır
+  s.fundSales.push({ id: 's_baba', personId: 'p2', fundName: 'EP1', quantity: 10000, salePrice: 2.50, saleDate: '2026-11-10' });
+  const l2 = computeFundLedger(s);
+  assert.equal(l2.sales[1].estimatedStopaj, 1725);
+  assert.equal(l2.sales[1].bankEstimatedStopaj, 1230);
+  assert.equal(l2.sales[1].taxOffsetDelta, -495);
+  assert.equal(l2.stopajOffsetByPerson.p1, 495);
+  assert.equal(l2.stopajOffsetByPerson.p2, -495);
+  assert.equal(l2.stopajOffsetByPerson.p1 + l2.stopajOffsetByPerson.p2, 0);
+  assert.deepEqual(l1.stopajClaims, [{ fromPersonId: 'p2', toPersonId: 'p1', amount: 495 }]);
+});
+
+test('4 kişilik ailede Çift-FIFO: kim kime borçlu (Baba ve Anne -> Kürşat, Kardeş hariç)', () => {
+  const s = baseState();
+  s.people.push(
+    { id: 'p3', name: 'Anne', archived: false },
+    { id: 'p4', name: 'Kardeş', archived: false }
+  );
+  s.fundConfigs = [{ id: 'fc1', fundName: 'EP1', stopajRate: 0.10 }];
+  s.fundLots.push(
+    { id: 'baba1', personId: 'p2', fundName: 'EP1', quantity: 3000, purchasePrice: 1.00, purchaseDate: '2026-10-01' },
+    { id: 'anne1', personId: 'p3', fundName: 'EP1', quantity: 2000, purchasePrice: 1.20, purchaseDate: '2026-10-02' },
+    { id: 'kardes1', personId: 'p4', fundName: 'EP1', quantity: 2000, purchasePrice: 2.00, purchaseDate: '2026-10-03' },
+    { id: 'kursat1', personId: 'p1', fundName: 'EP1', quantity: 5000, purchasePrice: 1.80, purchaseDate: '2026-10-04' }
+  );
+
+  // Kürşat 5000 adet @ 2.50 satar:
+  // Ekonomik stopaj = 5000 * (2.50 - 1.80) * 0.10 = 350.00 (birim başı 0.07)
+  // Banka FIFO: Baba 3000@1.00 (stopaj 450, payına düşen ekon 210 => +240) + Anne 2000@1.20 (stopaj 260, ekon 140 => +120)
+  // Kardeş'in lotu tüketilmediği için borcu yok.
+  s.fundSales.push({ id: 's1', personId: 'p1', fundName: 'EP1', quantity: 5000, salePrice: 2.50, saleDate: '2026-11-01' });
+  const ledger = computeFundLedger(s);
+  assert.deepEqual(ledger.stopajClaims, [
+    { fromPersonId: 'p2', toPersonId: 'p1', amount: 240 },
+    { fromPersonId: 'p3', toPersonId: 'p1', amount: 120 }
+  ]);
+
+  // Baba (p2) fon satarken/alırken kendi mahsup borcunu (240 TL) kapatır; Anne (p3) borcu açık kalır
+  s.transfers.push({
+    id: 'tr_settle_baba',
+    direction: 'pot_to_pot',
+    personId: 'p2',
+    fromTypeId: 'it2',
+    toTypeId: 'it1',
+    amount: 240,
+    date: '2026-11-05',
+    stopajSettlement: { fromPersonId: 'p2', toPersonId: 'p1' }
+  });
+  const afterSettle = computeFundLedger(s);
+  assert.deepEqual(afterSettle.stopajClaims, [
+    { fromPersonId: 'p3', toPersonId: 'p1', amount: 120 }
+  ]);
+  assert.equal(afterSettle.stopajOffsetByPerson.p1, 120);
+  assert.equal(afterSettle.stopajOffsetByPerson.p2, 240);
+});
+
+test('prices.json içindeki funds sözlüğünden EP1 fon fiyatı eşlenir', () => {
+  const realPrices = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../prices.json'), 'utf8'));
+  const res = matchFetchedFundPrices(['EP1', 'bilinmeyen'], realPrices);
+  assert.equal(res.matches.length, 1);
+  assert.equal(res.matches[0].fundName, 'EP1');
+  assert.ok(res.matches[0].price > 1);
+});
+
+test('Aynı gün içinde çoklu fiyat güncellemesinde bir önceki günün kapanışı korunur (Pazartesi -> Salı)', () => {
+  // Pazartesi: 100 TL kaydedilmiş
+  const row = { id: 'fp1', fundName: 'EP1', price: 100, updatedAt: '2026-12-07T10:00:00' };
+  // Salı 1. güncelleme: 105 TL -> previousPrice Pazartesi (100 TL) olur
+  applyPriceBaselineUpdate(row, 105, '2026-12-08T09:30:00', '2026-12-08');
+  assert.equal(row.price, 105);
+  assert.equal(row.previousPrice, 100);
+  // Salı 2. güncelleme: 108 TL -> previousPrice hâlâ Pazartesi (100 TL) kalmalı
+  applyPriceBaselineUpdate(row, 108, '2026-12-08T14:15:00', '2026-12-08');
+  assert.equal(row.price, 108);
+  assert.equal(row.previousPrice, 100);
+  // Salı 3. güncelleme: 103 TL -> previousPrice hâlâ Pazartesi (100 TL) kalmalı
+  applyPriceBaselineUpdate(row, 103, '2026-12-08T17:00:00', '2026-12-08');
+  assert.equal(row.price, 103);
+  assert.equal(row.previousPrice, 100);
 });

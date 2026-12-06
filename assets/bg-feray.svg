@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#140A1E"/>
+      <stop offset="55%" stop-color="#281236"/>
+      <stop offset="100%" stop-color="#4A1D4E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="620" cy="150" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7C97E" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#E879A8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#140A1E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="moon" x1="560" y1="90" x2="660" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE6AE"/>
+      <stop offset="100%" stop-color="#E5A952"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="360" y1="320" x2="800" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F472B6" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#F472B6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FCD34D" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#sky)"/>
+  <rect width="800" height="450" fill="url(#glow)"/>
+  <path d="M598 92c-34 8-58 39-58 76 0 43 35 78 78 78 24 0 46-11 60-28-11 5-23 8-36 8-42 0-76-34-76-76 0-23 11-44 32-58Z" fill="url(#moon)"/>
+  <path d="M310 380 C450 290, 580 355, 810 215" stroke="url(#ribbon)" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M350 420 C490 335, 620 385, 810 265" stroke="url(#ribbon)" stroke-width="1.5" stroke-opacity="0.7" stroke-linecap="round"/>
+  <g fill="#FFE8B3">
+    <circle cx="490" cy="110" r="2.2" opacity="0.85"/>
+    <circle cx="535" cy="75" r="1.6" opacity="0.7"/>
+    <circle cx="685" cy="95" r="2.5" opacity="0.9"/>
+    <circle cx="720" cy="160" r="1.8" opacity="0.75"/>
+    <circle cx="650" cy="275" r="2.2" opacity="0.8"/>
+    <circle cx="550" cy="295" r="1.5" opacity="0.6"/>
+    <circle cx="745" cy="245" r="2.8" opacity="0.85"/>
+    <circle cx="460" cy="220" r="1.4" opacity="0.5"/>
+    <path d="M700 112l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" opacity="0.9"/>
+    <path d="M510 175l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" opacity="0.75"/>
+  </g>
+</svg>

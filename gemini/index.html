@@ -9,9 +9,9 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#090B10">
   <link rel="manifest" href="./manifest.json">
-  <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="icon" type="image/png" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./css/app.css">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png?v=24">
+  <link rel="icon" type="image/png" href="./assets/icon-192.png?v=24">
+  <link rel="stylesheet" href="./css/app.css?v=40">
   <title>Kürşat Finans — Atelier Wealth</title>
 </head>
 <body>
@@ -20,7 +20,7 @@
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div class="emblem-wrap">
-          <img src="./assets/icon-192.png" alt="KFT" class="brand-logo">
+          <img src="./assets/icon-192.png?v=24" alt="KFT" class="brand-logo">
           <span class="sync-badge" id="syncDotSide"></span>
         </div>
         <div>
@@ -83,7 +83,7 @@
     <header class="topbar">
       <div class="brand-switcher">
         <div class="emblem-wrap" id="syncTapTop" title="Senkron durumu">
-          <img src="./assets/icon-192.png" alt="KFT" class="brand-logo">
+          <img src="./assets/icon-192.png?v=24" alt="KFT" class="brand-logo">
           <span class="sync-badge" id="syncDotTop"></span>
         </div>
         <button type="button" class="person-pill" id="personSwitcherTop">
@@ -106,8 +106,9 @@
 
       <!-- 1. KASA (ANA EKRAN) -->
       <section id="view-kasa" class="view active">
-        <div class="bento-kasa">
-          <div>
+        <div class="kasa-layout">
+          <h1 class="kasa-title">Kasa</h1>
+          <div class="kasa-overview">
             <div class="wealth-card">
               <div class="wealth-top">
                 <div class="wealth-label" id="heroTitleLabel">Net Servet</div>
@@ -115,7 +116,10 @@
               </div>
               <div class="wealth-amount num" id="heroNetWorth">₺0<span class="krs">,00</span></div>
               <div class="wealth-sub num" id="heroSubLine">Ana Para ₺0 · Açık K/Z +₺0</div>
+              <div class="wealth-meta num" id="heroMetaLine"></div>
 
+              <div class="wealth-art" aria-hidden="true"></div>
+            </div>
               <div class="wealth-telemetry">
                 <button type="button" class="telemetry-pill" id="kpiCashBtn">
                   <span class="t-lbl">Nakit</span><span class="num" id="kpiCashVal">₺0</span>
@@ -127,17 +131,23 @@
                   <span class="t-lbl">Bu Ay</span><span class="num" id="kpiMonthVal">+₺0</span>
                 </button>
               </div>
-            </div>
+          </div>
 
-            <!-- 4 Hızlı Eylem -->
-            <div class="action-ribbon">
+          <section class="kasa-invest-summary" aria-label="Yatırım Performansı">
+            <div class="card invest-summary-card" id="investSummaryCard"></div>
+          </section>
+
+          <section class="kasa-actions" aria-labelledby="quickActionsTitle">
+            <h2 id="quickActionsTitle">Hızlı işlemler</h2>
+            <div id="familyMembersGrid" class="accounts-grid" style="display:none;"></div>
+            <div class="action-ribbon" id="kasaActionRibbon">
               <button type="button" class="ribbon-btn" data-qa="gider">
                 <span class="ribbon-ico exp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
-                <span>Harca</span>
+                <span>Gider ekle</span>
               </button>
               <button type="button" class="ribbon-btn" data-qa="gelir">
                 <span class="ribbon-ico inc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
-                <span>Gelir</span>
+                <span>Gelir ekle</span>
               </button>
               <button type="button" class="ribbon-btn" data-qa="transfer">
                 <span class="ribbon-ico trf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg></span>
@@ -145,35 +155,44 @@
               </button>
               <button type="button" class="ribbon-btn" id="qaBuyAssetBtn">
                 <span class="ribbon-ico inv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5Z"/></svg></span>
-                <span>Varlık Al</span>
+                <span>Varlık al</span>
               </button>
             </div>
 
-            <!-- İnce Jewel Dağılım Şeridi -->
-            <div class="alloc-card" id="allocCard"></div>
-          </div>
+          </section>
 
-          <div>
-            <div class="section-head" style="margin-top:4px;">
-              <h2>Hesaplarım (Kumbaralar)</h2>
+          <section class="kasa-allocation" aria-labelledby="allocationTitle">
+            <h2 id="allocationTitle">Varlık dağılımı</h2>
+            <div class="alloc-card" id="allocCard"></div>
+          </section>
+
+          <section class="kasa-accounts">
+            <div class="section-head">
+              <h2>Hesaplar</h2>
               <button type="button" class="text-link" id="addAccountBtn">+ Ekle</button>
             </div>
             <div class="account-rail" id="accountRail"></div>
 
+          </section>
+
+          <section class="kasa-debts">
             <div class="section-head" id="debtSectionHead">
               <h2>Borçlar & Kartlar</h2>
               <button type="button" class="text-link" id="addDebtBtn">+ Borç Ekle</button>
             </div>
             <div id="debtStrip"></div>
 
+          </section>
+
+          <section class="kasa-recent">
             <div class="section-head">
-              <h2>Son Hareketler</h2>
+              <h2>Son hareketler</h2>
               <button type="button" class="text-link" id="goAllAkisBtn">Tümü ↗</button>
             </div>
-            <div class="surface-card" style="padding:6px 14px;">
+            <div class="surface-card">
               <div class="tx-list" id="recentList"></div>
             </div>
-          </div>
+          </section>
         </div>
       </section>
 
@@ -201,6 +220,11 @@
           <div>
             <div class="surface-card" id="portfoyAllocCard"></div>
           </div>
+        </div>
+
+        <div class="surface-card" style="margin-top:14px;">
+          <div class="card-title">Hesap Bazlı Kâr / Zarar</div>
+          <div id="portfoySourcePerfBox"></div>
         </div>
       </section>
 
@@ -270,6 +294,11 @@
             <div id="bankBars"></div>
           </div>
         </div>
+
+        <div class="surface-card" style="margin-top:14px;">
+          <div class="card-title">Kaynağa Göre Yatırım Getirisi</div>
+          <div id="sourcePerfBox"></div>
+        </div>
       </section>
     </main>
 
@@ -318,6 +347,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=52"></script>
 </body>
 </html>

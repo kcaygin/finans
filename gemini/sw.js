@@ -1,16 +1,17 @@
-const CACHE_NAME = 'kft-gemini-v2';
+const CACHE_NAME = 'kft-gemini-v52';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/app.css',
-  './js/finance.js',
-  './js/store.js',
+  './css/app.css?v=40',
+  './js/finance.js?v=51',
+  './js/store.js?v=48',
   './js/charts.js',
-  './js/app.js',
+  './js/app.js?v=52',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/hero-mesh.jpg',
+  './assets/hero-jade.jpg',
   './assets/empty-vault.png'
 ];
 
@@ -24,7 +25,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches
       .keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('kft-gemini-') && k !== CACHE_NAME).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

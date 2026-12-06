@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E0E18"/>
+      <stop offset="55%" stop-color="#351629"/>
+      <stop offset="100%" stop-color="#52213A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="620" cy="180" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7C59F" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#FB7185" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1E0E18" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="petal" x1="520" y1="90" x2="720" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#FDA4AF" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#F43F5E" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#bg)"/>
+  <rect width="800" height="450" fill="url(#glow)"/>
+
+  <!-- Stylized champagne & rose-gold lotus / silk petals -->
+  <path d="M620 295 C565 220, 560 125, 620 78 C680 125, 675 220, 620 295Z" fill="url(#petal)"/>
+  <path d="M620 295 C530 255, 485 180, 515 118 C578 138, 610 212, 620 295Z" fill="url(#petal)" opacity="0.78"/>
+  <path d="M620 295 C710 255, 755 180, 725 118 C662 138, 630 212, 620 295Z" fill="url(#petal)" opacity="0.78"/>
+  <path d="M400 385 C515 315, 645 340, 810 265" stroke="#FDE68A" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round"/>
+  <path d="M440 415 C555 350, 675 370, 810 305" stroke="#FDA4AF" stroke-opacity="0.28" stroke-width="1.5" stroke-linecap="round"/>
+
+  <!-- Subtle pearl accents -->
+  <circle cx="620" cy="215" r="7" fill="#FEF3C7" opacity="0.9"/>
+  <circle cx="535" cy="95" r="3" fill="#FDE68A" opacity="0.75"/>
+  <circle cx="715" cy="92" r="2.5" fill="#FDE68A" opacity="0.75"/>
+  <circle cx="745" cy="235" r="3" fill="#FDA4AF" opacity="0.7"/>
+</svg>

@@ -89,12 +89,234 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; padding: 0; }
 body {
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(920px 500px at 14% -6%, var(--person-bg-glow, rgba(43, 182, 134, 0.08)), transparent 64%),
+    radial-gradient(760px 440px at 88% 12%, var(--person-bg-glow-2, rgba(223, 180, 100, 0.07)), transparent 60%);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   padding-bottom: env(safe-area-inset-bottom);
-  transition: background-color 0.22s ease, color 0.22s ease;
+  transition: background-color 0.25s ease, color 0.22s ease;
+}
+
+/* Kişi Bazlı Arka Plan & Sanat Paneli Temaları (Açık/Koyu Yüksek Kontrast) */
+:root[data-person-bg="baba"] {
+  --person-bg-glow: rgba(217, 155, 38, 0.11);
+  --person-bg-glow-2: rgba(16, 185, 129, 0.06);
+  --person-card-border: rgba(217, 155, 38, 0.42);
+}
+:root[data-person-bg="kursat"] {
+  --person-bg-glow: rgba(49, 87, 175, 0.12);
+  --person-bg-glow-2: rgba(223, 180, 100, 0.06);
+  --person-card-border: rgba(96, 165, 250, 0.40);
+}
+:root[data-person-bg="feray"] {
+  --person-bg-glow: rgba(217, 70, 159, 0.10);
+  --person-bg-glow-2: rgba(251, 191, 36, 0.07);
+  --person-card-border: rgba(244, 114, 182, 0.38);
+}
+:root[data-person-bg="emos"] {
+  --person-bg-glow: rgba(251, 113, 133, 0.11);
+  --person-bg-glow-2: rgba(253, 230, 138, 0.07);
+  --person-card-border: rgba(251, 113, 133, 0.40);
+}
+:root[data-person-bg="adsense"] {
+  --person-bg-glow: rgba(16, 185, 129, 0.12);
+  --person-bg-glow-2: rgba(34, 211, 238, 0.07);
+  --person-card-border: rgba(43, 182, 134, 0.42);
+}
+:root[data-person-bg="p4"] {
+  --person-bg-glow: rgba(245, 158, 11, 0.10);
+  --person-bg-glow-2: rgba(239, 68, 68, 0.06);
+  --person-card-border: rgba(251, 191, 36, 0.36);
+}
+:root[data-person-bg="p5"] {
+  --person-bg-glow: rgba(20, 184, 166, 0.10);
+  --person-bg-glow-2: rgba(99, 102, 241, 0.06);
+  --person-card-border: rgba(45, 212, 191, 0.36);
+}
+
+:root[data-person-bg="all"] .kasa-layout .wealth-art,
+:root[data-person-bg="all"] #portfoyHeroCard .wealth-art,
+:root[data-person-bg="all"] #investSummaryCard .wealth-art {
+  background-image: url('../assets/bg-aile.svg');
+  background-blend-mode: normal;
+  background-position: right center;
+}
+:root[data-person-bg="baba"] .kasa-layout .wealth-art,
+:root[data-person-bg="baba"] #portfoyHeroCard .wealth-art,
+:root[data-person-bg="baba"] #investSummaryCard .wealth-art {
+  background-image: url('../assets/bg-baba.jpg');
+  background-blend-mode: normal;
+  background-position: right center;
+}
+:root[data-person-bg="kursat"] .kasa-layout .wealth-art,
+:root[data-person-bg="kursat"] #portfoyHeroCard .wealth-art,
+:root[data-person-bg="kursat"] #investSummaryCard .wealth-art {
+  background-image: url('../assets/bg-kursat.jpg');
+  background-blend-mode: normal;
+  background-position: right center;
+}
+:root[data-person-bg="feray"] .kasa-layout .wealth-art,
+:root[data-person-bg="feray"] #portfoyHeroCard .wealth-art,
+:root[data-person-bg="feray"] #investSummaryCard .wealth-art {
+  background-image: url('../assets/bg-feray.svg');
+  background-blend-mode: normal;
+  background-position: right center;
+}
+:root[data-person-bg="emos"] .kasa-layout .wealth-art,
+:root[data-person-bg="emos"] #portfoyHeroCard .wealth-art,
+:root[data-person-bg="emos"] #investSummaryCard .wealth-art {
+  background-image: url('../assets/bg-emos.svg');
+  background-blend-mode: normal;
+  background-position: right center;
+}
+:root[data-person-bg="adsense"] .kasa-layout .wealth-art,
+:root[data-person-bg="adsense"] #portfoyHeroCard .wealth-art,
+:root[data-person-bg="adsense"] #investSummaryCard .wealth-art {
+  background-image: url('../assets/bg-adsense.jpg');
+  background-blend-mode: normal;
+  background-position: right center;
+}
+:root[data-person-bg]:not([data-person-bg="all"]) .kasa-layout .wealth-card,
+:root[data-person-bg]:not([data-person-bg="all"]) #portfoyHeroCard {
+  border-color: var(--person-card-border);
+}
+#portfoyHeroCard {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+#portfoyHeroCard .portfoy-hero-body {
+  position: relative;
+  z-index: 1;
+  max-width: 78%;
+}
+#portfoyHeroCard .badge {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+#portfoyHeroCard .wealth-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(46%, 360px);
+  border-radius: 0;
+  background-position: right center;
+  background-size: cover;
+  opacity: .76;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 72%);
+  mask-image: linear-gradient(90deg, transparent, #000 72%);
+  pointer-events: none;
+}
+:root[data-person-bg]:not([data-person-bg="all"]) #portfoyHeroCard {
+  background-image: radial-gradient(460px 180px at 92% 0%, var(--person-bg-glow), transparent 70%);
+}
+.member-tile {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.member-tile .member-body {
+  position: relative;
+  z-index: 1;
+}
+.member-tile .a-bal,
+.member-tile .a-sub {
+  max-width: 72%;
+}
+.member-tile .member-open-pill {
+  background: var(--surface-glass);
+  border: 1px solid var(--hairline);
+  padding: 2px 8px;
+  border-radius: 99px;
+  backdrop-filter: blur(8px);
+}
+.member-tile .member-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(44%, 220px);
+  background-size: cover;
+  background-position: right center;
+  opacity: .74;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 72%);
+  mask-image: linear-gradient(90deg, transparent, #000 72%);
+  pointer-events: none;
+}
+.member-tile[data-member-theme="baba"] .member-art { background-image: url('../assets/bg-baba.jpg'); }
+.member-tile[data-member-theme="kursat"] .member-art { background-image: url('../assets/bg-kursat.jpg'); }
+.member-tile[data-member-theme="feray"] .member-art { background-image: url('../assets/bg-feray.svg'); }
+.member-tile[data-member-theme="emos"] .member-art { background-image: url('../assets/bg-emos.svg'); }
+.member-tile[data-member-theme="adsense"] .member-art { background-image: url('../assets/bg-adsense.jpg'); }
+
+.invest-summary-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 22px;
+  padding: 18px;
+  box-shadow: var(--shadow);
+}
+#investSummaryCard .wealth-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(52%, 320px);
+  background-color: transparent;
+  background-size: cover;
+  background-position: right center;
+  opacity: .14;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 72%);
+  mask-image: linear-gradient(90deg, transparent, #000 72%);
+  pointer-events: none;
+}
+#investSummaryCard .badge {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+.invest-summary-body {
+  position: relative;
+  z-index: 1;
+}
+.invest-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.invest-kpi {
+  background: var(--surface-glass);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  padding: 8px 10px;
+  backdrop-filter: blur(8px);
+}
+.invest-kpi .lbl {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.invest-kpi .val {
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+.invest-person-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 6px;
+  align-items: center;
+  padding: 7px 0;
+  border-top: 1px dashed var(--hairline);
+  font-size: 12px;
+}
+.invest-person-row.head {
+  border-top: none;
+  padding-top: 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
 }
 body.sheet-open { overflow: hidden; }
 
@@ -389,7 +611,7 @@ main {
   padding: 22px 20px 20px;
   color: #F6F7F9;
   background-color: #090C12;
-  background-image: linear-gradient(130deg, rgba(9, 12, 18, 0.90) 0%, rgba(9, 12, 18, 0.62) 55%, rgba(9, 12, 18, 0.34) 100%), url('../assets/hero-mesh.jpg');
+  background-image: linear-gradient(135deg, #090D16 0%, #101726 60%, #152133 100%);
   background-size: cover;
   background-position: center;
   border: 1px solid rgba(223, 180, 100, 0.22);
@@ -1152,3 +1374,319 @@ main {
   text-align: center;
   box-shadow: var(--shadow-lg);
 }
+
+/* Finans masası — kömür ve kobalt */
+:root {
+  --bg: #f3f4f8;
+  --surface: #ffffff;
+  --surface-2: #e8edf8;
+  --surface-glass: rgba(255, 255, 255, .96);
+  --ink: #172033;
+  --ink-soft: #47536a;
+  --ink-faint: #55617a;
+  --hairline: rgba(40, 57, 91, .16);
+  --accent: #294ec4;
+  --income: #21634b;
+  --gold: #80541e;
+  --shadow: 0 10px 24px -18px #152c604d;
+}
+:root[data-theme="dark"] {
+  --bg: #101522;
+  --surface: #1a2132;
+  --surface-2: #252f46;
+  --surface-glass: rgba(26, 33, 50, .96);
+  --ink: #f2f5fd;
+  --ink-soft: #c4cde1;
+  --ink-faint: #a9b7d0;
+  --hairline: rgba(221, 232, 255, .15);
+  --accent: #a6bbff;
+  --income: #a6bbff;
+  --gold: #e7c28d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101522;
+    --surface: #1a2132;
+    --surface-2: #252f46;
+    --surface-glass: rgba(26, 33, 50, .96);
+    --ink: #f2f5fd;
+    --ink-soft: #c4cde1;
+    --ink-faint: #a9b7d0;
+    --hairline: rgba(221, 232, 255, .15);
+    --accent: #a6bbff;
+    --income: #a6bbff;
+    --gold: #e7c28d;
+  }
+}
+.topbar { padding-block: calc(9px + env(safe-area-inset-top)) 9px; }
+.person-pill { min-height: 44px; border-radius: 13px; }
+.circle-btn { width: 44px; height: 44px; border-radius: 14px; }
+.wealth-card {
+  padding: clamp(20px, 5vw, 32px);
+  border-radius: 25px;
+  color: #fcf9ee;
+  background: linear-gradient(90deg,#101a35f5,#101a3550), url('../assets/hero-jade.jpg') right center / cover no-repeat, #101a35;
+  border: 1px solid #e6c89755;
+  box-shadow: 0 18px 35px -23px #101a35b5;
+}
+.wealth-label { color: #e4d5b8; font-size: 12px; }
+.wealth-amount { font-size: clamp(31px, 7.2vw, 56px); letter-spacing: -.045em; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
+.wealth-sub { color: #f0e9db; line-height: 1.5; }
+.wealth-pill-btn, .telemetry-pill { min-height: 44px; }
+.wealth-telemetry {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 19px;
+}
+.telemetry-pill {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  border-radius: 12px;
+  padding: 8px;
+  background: #101a35bc;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.telemetry-pill .t-lbl { opacity: 1; color: #e4ebff; }
+.telemetry-pill .num { font-size: clamp(11px, 2.9vw, 15px); }
+.action-ribbon { gap: 7px; }
+.ribbon-btn {
+  min-height: 78px;
+  justify-content: center;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11.5px;
+  box-shadow: var(--shadow);
+}
+.ribbon-ico { width: 37px; height: 37px; border-radius: 12px; box-shadow: none; }
+.alloc-card, .surface-card, .account-tile, .stat-tile { border-radius: 19px; }
+.alloc-item .v { overflow-wrap: anywhere; }
+.section-head h2, .card-title { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.text-link { min-height: 44px; }
+.tx-row, .position-row { min-height: 58px; }
+.dock { padding: 5px; gap: 3px; box-shadow: 0 13px 40px -17px #10234b75; }
+.dock-tab { border-radius: 16px; color: var(--ink-soft); }
+.dock-tab.active { background: var(--surface-2); }
+.dock-fab { background: #3a60d9; box-shadow: 0 9px 22px -8px #17317daa; }
+.dock-fab svg { stroke: #fff; }
+.btn-primary, .btn-primary.income { background: #294ec4; color: #fff; }
+.btn-primary.expense { background: #a72e3e; }
+.btn-primary.gold { background: #e5bd79; color: #291a06; }
+.field input, .field select, .field textarea { min-height: 46px; }
+.sheet { overscroll-behavior: contain; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wealth-card button:focus-visible { outline-color: #f5dbac; }
+@media (max-width: 360px) {
+  .topbar { padding-inline: 10px; }
+  .topbar-actions { gap: 4px; }
+  .person-pill { padding-inline: 8px; }
+  main { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* Kasa ana sayfası */
+.kasa-layout {
+  --kasa-hero: #e1e9ff;
+  --kasa-hero-ink: #172957;
+  --kasa-hero-muted: #434f6a;
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+:root[data-theme="dark"] .kasa-layout {
+  --kasa-hero: #222f50;
+  --kasa-hero-ink: #f2f5ff;
+  --kasa-hero-muted: #c6d2ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .kasa-layout {
+    --kasa-hero: #222f50;
+    --kasa-hero-ink: #f2f5ff;
+    --kasa-hero-muted: #c6d2ef;
+  }
+}
+.kasa-layout h2 { font-size: 17px; letter-spacing: -.035em; font-weight: 800; }
+.kasa-title { font-size: clamp(28px, 7vw, 43px); letter-spacing: -.07em; line-height: 1; }
+.kasa-layout > * { min-width: 0; }
+.kasa-layout .wealth-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 27%;
+  column-gap: 8px;
+  padding: clamp(15px, 4vw, 26px);
+  min-height: 168px;
+  background: var(--kasa-hero);
+  color: var(--kasa-hero-ink);
+  border-radius: 23px;
+  border-color: var(--hairline);
+  box-shadow: none;
+}
+.kasa-layout .wealth-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.kasa-layout .wealth-top, .kasa-layout .wealth-amount, .kasa-layout .wealth-sub { grid-column: 1; }
+.kasa-layout .wealth-label { color: var(--kasa-hero-muted); letter-spacing: .055em; }
+.kasa-layout .wealth-pill-btn {
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--hairline);
+}
+.kasa-layout .wealth-amount { font-size: clamp(28px, 7vw, 58px); letter-spacing: -.065em; }
+.kasa-layout .wealth-sub { color: var(--kasa-hero-muted); font-size: 11px; }
+.wealth-art {
+  grid-area: 1 / 2 / span 3 / 3;
+  border-radius: 16px;
+  background: #3157af url('../assets/hero-jade.jpg') 84% center/auto 100%;
+  background-blend-mode: luminosity;
+}
+.kasa-layout .wealth-telemetry { margin-top: 8px; gap: 7px; }
+.kasa-layout .telemetry-pill {
+  background: var(--surface);
+  border-color: var(--hairline);
+  color: var(--ink);
+  min-height: 63px;
+  padding: 9px 10px;
+}
+.kasa-layout .telemetry-pill .t-lbl { color: var(--ink-soft); }
+.kasa-layout .telemetry-pill:focus-visible, .kasa-layout .wealth-pill-btn:focus-visible { outline-color: var(--accent); }
+.kasa-layout .action-ribbon { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
+.kasa-layout .ribbon-btn {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 8px;
+  min-height: 54px;
+  text-align: left;
+  font-size: 13px;
+  box-shadow: none;
+}
+.kasa-layout .ribbon-ico { flex: none; width: 34px; height: 34px; }
+.kasa-layout .ribbon-btn[data-qa="gider"] { background: #3156ca; color: #fff; }
+.kasa-layout .ribbon-btn[data-qa="gider"] .ribbon-ico { background: #ffffff22; color: #fff; }
+.kasa-layout .section-head { margin: 0 0 6px; }
+.kasa-layout .account-rail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  overflow: visible;
+  padding: 0;
+}
+.kasa-layout .account-rail > .empty { grid-column: 1 / -1; }
+.kasa-layout .account-tile { min-width: 0; min-height: 104px; padding: 12px; text-align: left; color: var(--ink); font: inherit; box-shadow: none; }
+.kasa-layout .account-tile .a-bal { overflow-wrap: anywhere; font-size: clamp(14px,4vw,19px); }
+.kasa-layout .alloc-card { margin-top: 8px; box-shadow: none; }
+.kasa-layout .kasa-recent .surface-card { padding: 4px 14px; box-shadow: none; }
+@media (min-width: 960px) {
+  .kasa-layout { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); column-gap: 24px; }
+  .kasa-title { grid-column: 1 / -1; }
+  .kasa-overview { grid-column: 1; grid-row: 2 / span 2; }
+  .kasa-actions { grid-column: 2; grid-row: 2; }
+  .kasa-allocation { grid-column: 2; grid-row: 3; }
+  .kasa-accounts { grid-column: 1; grid-row: 4 / span 2; }
+  .kasa-recent { grid-column: 2; grid-row: 4; }
+  .kasa-debts { grid-column: 2; grid-row: 5; }
+}
+
+/* Kasa okunabilirlik ve etkileşim durumları */
+.kasa-layout { gap: 18px; }
+.kasa-title { font-size: clamp(30px, 6vw, 42px); letter-spacing: -.045em; }
+.kasa-layout .wealth-card {
+  grid-template-columns: minmax(0, 1fr) clamp(60px, 22%, 160px);
+  min-height: 152px;
+  align-items: center;
+  column-gap: 12px;
+}
+.kasa-layout .wealth-label { text-transform: none; font-size: 14px; letter-spacing: 0; }
+.kasa-layout .wealth-amount { margin-top: 3px; font-size: clamp(30px, 7vw, 52px); letter-spacing: -.045em; }
+.kasa-layout .wealth-sub { font-family: inherit; font-size: 13px; }
+.kasa-layout .wealth-amount .krs { opacity: .84; }
+.wealth-art { align-self: stretch; background-repeat: no-repeat; background-size: cover; }
+.kasa-layout .telemetry-pill { border-radius: 12px; }
+.kasa-layout .telemetry-pill .t-lbl { font-size: 12px; }
+.kasa-layout .telemetry-pill .num { font-size: clamp(12px, 3.2vw, 16px); font-weight: 700; }
+.kasa-layout .ribbon-btn { border-radius: 12px; gap: 8px; font-size: 14px; }
+.kasa-layout .ribbon-btn:not([data-qa="gider"]) .ribbon-ico { background: var(--surface-2); color: var(--accent); }
+.kasa-layout .ribbon-btn:active, .kasa-layout .telemetry-pill:active { transform: translateY(1px); }
+@media (hover: hover) {
+  .kasa-layout .ribbon-btn:not([data-qa="gider"]):hover,
+  .kasa-layout .telemetry-pill:hover,
+  .kasa-layout .account-tile:hover { background: var(--surface-2); }
+  .kasa-layout .ribbon-btn[data-qa="gider"]:hover { background: #2546af; }
+}
+.kasa-layout .account-tile { border-radius: 12px; }
+.kasa-layout .account-tile .a-owner, .kasa-layout .account-tile .a-sub { font-size: 12px; }
+.kasa-layout .section-head button { padding-inline: 10px; }
+@media (max-width: 360px) {
+  .kasa-layout .wealth-card { column-gap: 7px; }
+  .kasa-layout .telemetry-pill { padding-inline: 7px; }
+  .kasa-layout .ribbon-btn { font-size: 13px; }
+}
+
+/* Görseli servet kartının zeminiyle birleştir. */
+.kasa-layout .wealth-card {
+  isolation: isolate;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kasa-layout .wealth-top,
+.kasa-layout .wealth-amount,
+.kasa-layout .wealth-sub,
+.kasa-layout .wealth-meta { position: relative; z-index: 1; }
+.kasa-layout .wealth-meta {
+  grid-column: 1;
+  max-width: 78%;
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#heroSubLine {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 210px;
+  margin-top: 8px;
+}
+.hero-bd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+.wealth-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 99px;
+  background: var(--surface-glass);
+  border: 1px solid var(--hairline);
+  color: var(--ink-soft);
+  backdrop-filter: blur(8px);
+}
+.wealth-meta-chip.pos { color: var(--income); }
+.wealth-meta-chip.neg { color: var(--expense); }
+.kasa-layout .wealth-top { grid-template-columns: minmax(0, 1fr) auto; }
+.kasa-layout .wealth-art {
+  position: absolute;
+  grid-area: auto;
+  inset: 0 0 0 auto;
+  width: min(49%, 390px);
+  border-radius: 0;
+  background-position: right center;
+  opacity: .78;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 72%);
+  mask-image: linear-gradient(90deg, transparent, #000 72%);
+  pointer-events: none;
+}
+.kasa-layout .wealth-amount, .kasa-layout .wealth-sub { max-width: 78%; }
+.kasa-layout .wealth-pill-btn { background: var(--surface); }
+.brand-logo { border-color: var(--hairline); }

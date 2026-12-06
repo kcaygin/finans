@@ -156,6 +156,34 @@ export function getFundPriceDelta(state, fundName) {
   return { prev, cur, diff, pct: (diff / prev) * 100, at: row.previousPriceAt || null };
 }
 
+function localYmdFromIso(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Günlük baz fiyat koruyucusu:
+ * Aynı gün içinde fiyat kaç kez güncellenirse güncellensin, previousPrice bir önceki günün kapanışında sabit kalır.
+ */
+export function applyPriceBaselineUpdate(row, newPrice, nowIso = new Date().toISOString(), todayYmd = todayStr()) {
+  const prevPrice = Number(row.price);
+  const prevStamp = row.updatedAt || row.createdAt || '';
+  const prevDay = localYmdFromIso(prevStamp);
+  if (prevPrice > 0 && prevPrice !== newPrice) {
+    if (prevDay !== todayYmd || row.previousPrice == null) {
+      row.previousPrice = prevPrice;
+      row.previousPriceAt = prevStamp || nowIso;
+    }
+  }
+  row.price = newPrice;
+  row.updatedAt = nowIso;
+}
+
 export function getFundStopajRate(state, fundName) {
   const key = fundKey(fundName);
   const cfg = (state.fundConfigs || []).find(c => fundKey(c.fundName) === key);
@@ -237,8 +265,103 @@ function compareChrono(aDate, aCreated, aId, bDate, bCreated, bId) {
 }
 
 /**
- * Olay-tabanlı (Event-Sourced) Kronolojik FIFO Fon Defteri.
- * Geçmiş bir alış fiyatı veya satış düzenlense bile tüm zinciri baştan tutarlı hesaplar.
+ * Verilen FIFO havuzundan satış miktarını düşerek maliyet ve stopaj hesaplar.
+ */
+function consumeFifoPool(pool, qty, salePrice, customStopajRate = null, remainingKey = 'remaining') {
+  let toSell = qty;
+  let costBasis = 0;
+  let stopaj = 0;
+  const breakdown = [];
+
+  for (const lot of pool) {
+    if (toSell <= 1e-9) break;
+    const avail = Number(lot[remainingKey] || 0);
+    if (avail <= 1e-9) continue;
+    const take = Math.min(avail, toSell);
+    const lotCost = take * Number(lot.purchasePrice || 0);
+    const lotProfit = take * salePrice - lotCost;
+    const rate = customStopajRate != null ? Number(customStopajRate) : lot.stopajRate;
+
+    costBasis += lotCost;
+    if (lotProfit > 0) stopaj += lotProfit * rate;
+    lot[remainingKey] = round4(avail - take);
+    breakdown.push({
+      lotId: lot.id,
+      personId: lot.personId,
+      qty: round4(take),
+      purchasePrice: Number(lot.purchasePrice || 0),
+      purchaseDate: lot.purchaseDate,
+      stopajRate: rate
+    });
+    toSell -= take;
+  }
+
+  return {
+    costBasis: round2(costBasis),
+    stopaj: round2(stopaj),
+    breakdown,
+    shortfall: toSell > 1e-6 ? round4(toSell) : 0
+  };
+}
+
+function applySaleStopajClaims({ sellerPersonId, qty, salePrice, estimatedStopaj, bankBreakdown, taxOffsetDelta, sharedStopaj, stopajPayerPersonId, claimsMap }) {
+  if (!sellerPersonId || !(qty > 0)) return;
+  const addClaim = (fromId, toId, amt) => {
+    if (!fromId || !toId || fromId === toId || Math.abs(amt) < 0.005) return;
+    const key = `${fromId}__${toId}`;
+    claimsMap[key] = round2((claimsMap[key] || 0) + amt);
+  };
+
+  if (taxOffsetDelta > 0.005) {
+    const posSlices = [];
+    let posSum = 0;
+    for (const b of bankBreakdown) {
+      if (!b.personId || b.personId === sellerPersonId) continue;
+      const bProfit = b.qty * (salePrice - b.purchasePrice);
+      const bBankStopaj = bProfit > 0 ? bProfit * b.stopajRate : 0;
+      const bEconStopaj = (b.qty / qty) * estimatedStopaj;
+      const bDelta = bBankStopaj - bEconStopaj;
+      if (bDelta > 0.005) {
+        posSlices.push({ personId: b.personId, delta: bDelta });
+        posSum += bDelta;
+      }
+    }
+    if (posSum > 0.005) {
+      for (const sl of posSlices) {
+        addClaim(sl.personId, sellerPersonId, taxOffsetDelta * (sl.delta / posSum));
+      }
+    }
+  }
+
+  if (sharedStopaj > 0.005 && stopajPayerPersonId && stopajPayerPersonId !== sellerPersonId) {
+    addClaim(stopajPayerPersonId, sellerPersonId, -sharedStopaj);
+  }
+}
+
+function finalizeStopajClaims(claimsMap) {
+  const net = {};
+  for (const [key, amt] of Object.entries(claimsMap)) {
+    const [a, b] = key.split('__');
+    if (!a || !b || a === b) continue;
+    const pair = a < b ? `${a}__${b}` : `${b}__${a}`;
+    const sign = a < b ? 1 : -1;
+    net[pair] = round2((net[pair] || 0) + sign * amt);
+  }
+  return Object.entries(net)
+    .map(([pair, val]) => {
+      const [a, b] = pair.split('__');
+      return val >= 0
+        ? { fromPersonId: a, toPersonId: b, amount: round2(val) }
+        : { fromPersonId: b, toPersonId: a, amount: round2(-val) };
+    })
+    .filter(c => c.amount >= 0.01)
+    .sort((x, y) => y.amount - x.amount);
+}
+
+/**
+ * Olay-tabanlı (Event-Sourced) Çift-FIFO Fon Defteri.
+ * 1) Sahiplik FIFO: Kişinin kendi lotlarından ekonomik maliyet ve stopajı hesaplar.
+ * 2) Ortak Banka Vergi Havuzu FIFO: Aynı fondaki tüm lotları kronolojik sırayla tüketip banka stopajını ve kişi bazlı mahsup bakiyesini hesaplar.
  */
 export function computeFundLedger(state) {
   const lots = (state.fundLots || []).map(l => ({
@@ -252,7 +375,8 @@ export function computeFundLedger(state) {
     purchaseDate: l.purchaseDate || '',
     createdAt: l.createdAt || '',
     stopajRate: l.stopajRate != null ? Number(l.stopajRate) : getFundStopajRate(state, l.fundName),
-    remaining: Number(l.quantity || 0)
+    remaining: Number(l.quantity || 0),
+    taxRemaining: Number(l.quantity || 0)
   }));
 
   lots.sort((a, b) => compareChrono(a.purchaseDate, a.createdAt, a.id, b.purchaseDate, b.createdAt, b.id));
@@ -262,48 +386,50 @@ export function computeFundLedger(state) {
   );
 
   const computedSales = [];
+  const stopajOffsetByPerson = {};
+  const claimsMap = {};
+
   for (const s of sales) {
     const qty = Number(s.quantity || 0);
     const salePrice = Number(s.salePrice || 0);
-    const pool = lots.filter(
-      l => l.personId === s.personId && fundKey(l.fundName) === fundKey(s.fundName) && l.remaining > 1e-9
-    );
+    const fKey = fundKey(s.fundName);
+    const ownPool = lots.filter(l => l.personId === s.personId && fundKey(l.fundName) === fKey && l.remaining > 1e-9);
+    const bankPool = lots.filter(l => fundKey(l.fundName) === fKey && l.taxRemaining > 1e-9);
 
-    let toSell = qty;
-    let costBasis = 0;
-    let estimatedStopaj = 0;
-    const lotBreakdown = [];
-
-    for (const lot of pool) {
-      if (toSell <= 1e-9) break;
-      const take = Math.min(lot.remaining, toSell);
-      const lotCost = take * lot.purchasePrice;
-      const lotProceeds = take * salePrice;
-      const lotProfit = lotProceeds - lotCost;
-      const rate = s.stopajRate != null ? Number(s.stopajRate) : lot.stopajRate;
-      const lotStopaj = lotProfit > 0 ? lotProfit * rate : 0;
-
-      costBasis += lotCost;
-      estimatedStopaj += lotStopaj;
-      lot.remaining = round4(lot.remaining - take);
-      lotBreakdown.push({
-        lotId: lot.id,
-        qty: round4(take),
-        purchasePrice: lot.purchasePrice,
-        purchaseDate: lot.purchaseDate,
-        stopajRate: rate
-      });
-      toSell -= take;
-    }
+    const own = consumeFifoPool(ownPool, qty, salePrice, s.stopajRate, 'remaining');
+    const bank = consumeFifoPool(bankPool, qty, salePrice, s.stopajRate, 'taxRemaining');
 
     const proceeds = round2(qty * salePrice);
-    costBasis = round2(costBasis);
+    const costBasis = own.costBasis;
     const grossProfit = round2(proceeds - costBasis);
-    estimatedStopaj = round2(estimatedStopaj);
+    const estimatedStopaj = own.stopaj;
+    const bankCostBasis = bank.costBasis;
+    const bankEstimatedStopaj = bank.stopaj;
+
     const hasActualStopaj = s.actualStopaj != null && s.actualStopaj !== '' && Number.isFinite(Number(s.actualStopaj));
+    const stopajPending = s.confirmStopaj === true && !hasActualStopaj;
     const stopaj = hasActualStopaj ? round2(Number(s.actualStopaj)) : estimatedStopaj;
-    const netProfit = round2(grossProfit - stopaj);
+    const sharedStopaj = hasActualStopaj && s.stopajPayerPersonId && s.stopajPayerPersonId !== s.personId
+      ? round2(Math.min(stopaj, Math.max(0, Number(s.sharedStopaj) || 0))) : 0;
+    const netProfit = round2(grossProfit - stopaj + sharedStopaj);
     const netProceeds = round2(proceeds - stopaj);
+
+    const effectiveBankStopaj = hasActualStopaj ? stopaj : bankEstimatedStopaj;
+    const taxOffsetDelta = round2(effectiveBankStopaj - estimatedStopaj - sharedStopaj);
+    if (s.personId) {
+      stopajOffsetByPerson[s.personId] = round2((stopajOffsetByPerson[s.personId] || 0) + taxOffsetDelta);
+    }
+    applySaleStopajClaims({
+      sellerPersonId: s.personId,
+      qty,
+      salePrice,
+      estimatedStopaj,
+      bankBreakdown: bank.breakdown,
+      taxOffsetDelta,
+      sharedStopaj,
+      stopajPayerPersonId: s.stopajPayerPersonId,
+      claimsMap
+    });
 
     computedSales.push({
       ...s,
@@ -313,12 +439,18 @@ export function computeFundLedger(state) {
       proceeds,
       grossProfit,
       estimatedStopaj,
+      bankCostBasis,
+      bankEstimatedStopaj,
+      taxOffsetDelta,
       stopaj,
       hasActualStopaj,
+      stopajPending,
+      sharedStopaj,
       netProfit,
       netProceeds,
-      lotBreakdown,
-      shortfall: toSell > 1e-6 ? round4(toSell) : 0
+      lotBreakdown: own.breakdown,
+      bankLotBreakdown: bank.breakdown,
+      shortfall: own.shortfall
     });
   }
 
@@ -337,6 +469,7 @@ export function computeFundLedger(state) {
     const item = {
       ...l.raw,
       remaining: l.remaining,
+      taxRemaining: l.taxRemaining,
       soldQuantity: round4(l.quantity - l.remaining),
       stopajRate: l.stopajRate,
       cost,
@@ -357,47 +490,64 @@ export function computeFundLedger(state) {
     return item;
   });
 
-  return { lots: computedLots, sales: computedSales, lotById };
+  for (const t of state.transfers || []) {
+    const st = t.stopajSettlement;
+    const amt = Number(t.amount || 0);
+    if (st && st.fromPersonId && st.toPersonId && st.fromPersonId !== st.toPersonId && amt > 0.005) {
+      const key = `${st.fromPersonId}__${st.toPersonId}`;
+      claimsMap[key] = round2((claimsMap[key] || 0) - amt);
+      stopajOffsetByPerson[st.fromPersonId] = round2((stopajOffsetByPerson[st.fromPersonId] || 0) + amt);
+      stopajOffsetByPerson[st.toPersonId] = round2((stopajOffsetByPerson[st.toPersonId] || 0) - amt);
+    }
+  }
+
+  return { lots: computedLots, sales: computedSales, lotById, stopajOffsetByPerson, stopajClaims: finalizeStopajClaims(claimsMap) };
 }
 
 /**
- * FIFO Fon Satış Simülasyonu (kaydetmeden önce canlı önizleme için).
+ * Çift-FIFO Fon Satış Simülasyonu (kaydetmeden önce canlı önizleme için).
  */
 export function previewFundSale(state, personId, fundName, sellQty, salePrice, customStopajRate = null) {
   const qty = Number(sellQty);
   const price = Number(salePrice);
   const ledger = computeFundLedger(state);
-  const pool = ledger.lots
-    .filter(l => l.personId === personId && fundKey(l.fundName) === fundKey(fundName) && l.remaining > 1e-9)
-    .sort((a, b) => compareChrono(a.purchaseDate, a.createdAt, a.id, b.purchaseDate, b.createdAt, b.id));
+  const fKey = fundKey(fundName);
+  const ownPool = ledger.lots
+    .filter(l => l.personId === personId && fundKey(l.fundName) === fKey && l.remaining > 1e-9)
+    .sort((a, b) => compareChrono(a.purchaseDate, a.createdAt, a.id, b.purchaseDate, b.createdAt, b.id))
+    .map(l => ({ ...l }));
 
-  const available = round4(pool.reduce((s, l) => s + l.remaining, 0));
+  const available = round4(ownPool.reduce((s, l) => s + l.remaining, 0));
   if (!(qty > 0)) return { ok: false, reason: 'invalid_qty', available };
   if (qty > available + 1e-9) return { ok: false, reason: 'insufficient_units', available };
 
-  let toSell = qty;
-  let costBasis = 0;
-  let stopaj = 0;
-  const lotBreakdown = [];
+  const bankPool = ledger.lots
+    .filter(l => fundKey(l.fundName) === fKey && l.taxRemaining > 1e-9)
+    .sort((a, b) => compareChrono(a.purchaseDate, a.createdAt, a.id, b.purchaseDate, b.createdAt, b.id))
+    .map(l => ({ ...l }));
 
-  for (const lot of pool) {
-    if (toSell <= 1e-9) break;
-    const take = Math.min(lot.remaining, toSell);
-    const lotCost = take * Number(lot.purchasePrice || 0);
-    const lotProfit = take * price - lotCost;
-    const rate = customStopajRate != null ? Number(customStopajRate) : lot.stopajRate;
-    costBasis += lotCost;
-    if (lotProfit > 0) stopaj += lotProfit * rate;
-    lotBreakdown.push({ lotId: lot.id, qty: round4(take), purchasePrice: Number(lot.purchasePrice || 0), purchaseDate: lot.purchaseDate });
-    toSell -= take;
-  }
+  const own = consumeFifoPool(ownPool, qty, price, customStopajRate, 'remaining');
+  const bank = consumeFifoPool(bankPool, qty, price, customStopajRate, 'taxRemaining');
 
   const proceeds = round2(qty * price);
-  costBasis = round2(costBasis);
+  const costBasis = own.costBasis;
   const grossProfit = round2(proceeds - costBasis);
-  stopaj = round2(stopaj);
+  const stopaj = own.stopaj;
   const netProfit = round2(grossProfit - stopaj);
   const netProceeds = round2(proceeds - stopaj);
+  const taxOffsetDelta = round2(bank.stopaj - stopaj);
+  const previewClaimsMap = {};
+  applySaleStopajClaims({
+    sellerPersonId: personId,
+    qty,
+    salePrice: price,
+    estimatedStopaj: stopaj,
+    bankBreakdown: bank.breakdown,
+    taxOffsetDelta,
+    sharedStopaj: 0,
+    stopajPayerPersonId: null,
+    claimsMap: previewClaimsMap
+  });
 
   return {
     ok: true,
@@ -409,7 +559,13 @@ export function previewFundSale(state, personId, fundName, sellQty, salePrice, c
     stopaj,
     netProfit,
     netProceeds,
-    lotBreakdown
+    lotBreakdown: own.breakdown,
+    bankCostBasis: bank.costBasis,
+    bankEstimatedStopaj: bank.stopaj,
+    bankNetProceeds: round2(proceeds - bank.stopaj),
+    bankLotBreakdown: bank.breakdown,
+    taxOffsetDelta,
+    stopajClaims: finalizeStopajClaims(previewClaimsMap)
   };
 }
 
@@ -653,6 +809,28 @@ export function matchFetchedPrices(groups, pricesJson, opts = {}) {
   return { matches, skippedWarnings, analysis };
 }
 
+/**
+ * prices.json içindeki `funds` sözlüğünden fon fiyatlarını eşler (örn. EP1).
+ */
+export function matchFetchedFundPrices(fundNames, pricesJson) {
+  const funds = (pricesJson && pricesJson.funds) || {};
+  const byKey = new Map();
+  for (const [code, info] of Object.entries(funds)) {
+    const p = Number(info?.price);
+    if (code && Number.isFinite(p) && p > 0) {
+      byKey.set(fundKey(code), { code, price: p, date: info.date || null, stale: Boolean(info.stale), title: info.title || code });
+    }
+  }
+  const matches = [];
+  for (const fn of fundNames || []) {
+    const hit = byKey.get(fundKey(fn));
+    if (hit) {
+      matches.push({ fundName: fn, ...hit });
+    }
+  }
+  return { matches, updatedAt: pricesJson?.updatedAt || null };
+}
+
 export function incomeTypeInvestmentStats(state, typeId, fundLedger, metalLedger) {
   const fl = fundLedger || computeFundLedger(state);
   const ml = metalLedger || computeMetalLedger(state);
@@ -667,7 +845,7 @@ export function incomeTypeInvestmentStats(state, typeId, fundLedger, metalLedger
   for (const l of fl.lots) {
     if (l.incomeTypeId !== typeId || l.remaining <= 1e-9) continue;
     cost += l.cost;
-    value += l.value;
+    value += l.netLiquidationValue;
   }
 
   cost = round2(cost);
@@ -696,8 +874,9 @@ export function computeOverview(state, personFilter = 'all') {
     if (!l.hasPrice) missingFundPrices++;
   }
   for (const s of fundLedger.sales) {
-    if (personFilter !== 'all' && s.personId !== personFilter) continue;
-    fundRealizedProfit += s.netProfit;
+    if (s.stopajPending) continue;
+    if (personFilter === 'all' || s.personId === personFilter) fundRealizedProfit += s.netProfit;
+    if (personFilter === 'all' || s.stopajPayerPersonId === personFilter) fundRealizedProfit -= s.sharedStopaj;
   }
 
   let metalCost = 0;
@@ -908,7 +1087,7 @@ export function unifiedEntries(state, personFilter = 'all', scope = 'spender') {
     .map(t => ({
       id: t.id,
       kind: 'transfer',
-      label: t.label || (t.direction === 'to_cash' ? 'Yatırımdan Nakde' : t.direction === 'pot_to_pot' ? 'Hesaplar Arası Transfer' : 'Yatırıma Transfer'),
+      label: t.label || (t.direction === 'to_cash' ? 'Yatırımdan Nakde' : t.direction === 'pot_to_pot' ? 'Hesaplar Arası Transfer' : t.direction === 'cash_adjustment' ? 'Düzeltme Çıkışı' : 'Yatırıma Transfer'),
       sub: t.sub || t.note || '',
       amount: Number(t.amount || 0),
       date: t.date,

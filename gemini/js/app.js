@@ -15,12 +15,14 @@ import {
   getGroupPrice,
   getFundPrice,
   getFundStopajRate,
+  applyPriceBaselineUpdate,
   computePotBalance,
   computeFundLedger,
   previewFundSale,
   computeMetalLedger,
   previewMetalSale,
   matchFetchedPrices,
+  matchFetchedFundPrices,
   incomeTypeInvestmentStats,
   computeOverview,
   principalBySource,
@@ -29,20 +31,23 @@ import {
   computeMonthlyClose,
   groupHoldingsByBank,
   canDeleteEntity
-} from './finance.js';
+} from './finance.js?v=42';
 
 import {
   COLLECTIONS,
   COLLECTION_TO_STATE,
   newId,
+  hydrateNativeSecrets,
   getGithubConfig,
   setGithubConfig,
   clearGithubConfig,
+  isReadOnlyMode,
+  setReadOnlyMode,
   GithubApi,
   StoreLayer,
   buildTransactionsCsv,
   parseBankCsvAndMatch
-} from './store.js';
+} from './store.js?v=42';
 
 import { monthlyTrendSvg } from './charts.js';
 
@@ -191,6 +196,28 @@ function toast(msg) {
   toast._t = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
+function haptic(kind = 'light') {
+  try {
+    window.KFTNative?.haptic?.(kind);
+  } catch {}
+}
+
+async function downloadOrShareFile(filename, content, mimeType) {
+  if (window.KFTNative?.isNativeIOS && window.KFTNative.shareFile) {
+    try {
+      await window.KFTNative.shareFile(filename, content, mimeType);
+      return;
+    } catch (e) {
+      console.error('Native paylaşım hatası', e);
+    }
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
 // ---------- Kategori & Varlık İkonları ----------
 function categoryIconSvg(name, kind) {
   const n = normKey(name);
@@ -225,6 +252,9 @@ function updateSyncIndicators(info) {
   if (info.status === 'synced') {
     cls = 'sync-badge synced';
     text = info.lastSyncedAt ? `Eşitlendi · ${formatDateTime(info.lastSyncedAt)}` : 'Eşitlendi';
+  } else if (info.status === 'readonly') {
+    cls = 'sync-badge pending';
+    text = "Salt Okunur Test (GitHub'a yazmaz)";
   } else if (info.status === 'pending') {
     cls = 'sync-badge pending';
     text = `${info.pendingCount} bekleyen işlem`;
@@ -241,7 +271,24 @@ function updateSyncIndicators(info) {
   if (sideLbl) sideLbl.textContent = text;
 
   if (banner) {
-    if (info.status === 'pending') {
+    if (info.status === 'readonly') {
+      banner.className = 'banner warn show';
+      banner.innerHTML =
+        `<span><strong>Salt Okunur Test Modu:</strong> Veriler GitHub'dan çekildi. Yaptığın tüm test değişiklikleri yalnız yerelde kalır, GitHub'a hiçbir şey yazılmaz.</span>` +
+        `<button type="button" class="chip" id="bannerResetRoBtn" style="min-height:30px;padding:4px 10px;">↻ GitHub'dan Sıfırla</button>`;
+      $('#bannerResetRoBtn')?.addEventListener('click', async () => {
+        toast("GitHub'dan taze veri çekiliyor…");
+        try {
+          await S.store.pullFreshReadOnly();
+          loadStateFromStore();
+          renderAllChrome();
+          renderView(S.view);
+          toast("GitHub'daki güncel veri yerelde sıfırlandı ✓");
+        } catch (e) {
+          toast(e?.message || 'Veri çekilemedi');
+        }
+      });
+    } else if (info.status === 'pending') {
       banner.className = 'banner warn show';
       banner.innerHTML = `<span><strong>${info.pendingCount} işlem</strong> cihazda saklanıyor (henüz eşitlenmedi).</span><button type="button" class="chip" id="bannerSyncBtn" style="min-height:30px;padding:4px 10px;">Eşitle</button>`;
       $('#bannerSyncBtn')?.addEventListener('click', triggerManualSync);
@@ -443,9 +490,11 @@ async function runAtomic(btn, mutatorFn, commitMessage, afterOk) {
   try {
     const res = await S.store.transaction(mutatorFn, commitMessage);
     loadStateFromStore();
+    haptic('success');
     if (afterOk) afterOk(res);
   } catch (e) {
     console.error('İşlem hatası', e);
+    haptic('warning');
     toast(e?.message || 'Kaydedilemedi — bağlantıyı kontrol et');
   } finally {
     S.inFlight = false;
@@ -457,10 +506,37 @@ async function runAtomic(btn, mutatorFn, commitMessage, afterOk) {
 }
 
 // ---------- Üst Kişi Değiştirici ----------
+const PERSON_THEME_COLORS = ['#60A5FA', '#D99B26', '#F472B6', '#A78BFA', '#2BB686', '#2DD4BF'];
+
+function personThemeColor(p, i) {
+  const k = normKey(p?.name || '');
+  if (k.includes('baba')) return '#D99B26';
+  if (k.includes('kürşat') || k.includes('kursat')) return '#60A5FA';
+  if (k.includes('feray')) return '#F472B6';
+  if (k.includes('emoş') || k.includes('emos')) return '#FB7185';
+  if (k.includes('adsense')) return '#2BB686';
+  return PERSON_THEME_COLORS[i % PERSON_THEME_COLORS.length];
+}
+
+function personThemeSlot(personId) {
+  if (!personId || personId === 'all') return 'all';
+  const active = S.people.filter(p => !p.archived);
+  const idx = active.findIndex(p => p.id === personId);
+  const p = idx >= 0 ? active[idx] : S.people.find(x => x.id === personId);
+  const k = normKey(p?.name || '');
+  if (k.includes('baba')) return 'baba';
+  if (k.includes('kürşat') || k.includes('kursat')) return 'kursat';
+  if (k.includes('feray')) return 'feray';
+  if (k.includes('emoş') || k.includes('emos')) return 'emos';
+  if (k.includes('adsense')) return 'adsense';
+  return 'p' + ((idx >= 0 ? idx : 0) % 2 === 0 ? '4' : '5');
+}
+
 function renderAllChrome() {
   const label = S.personFilter === 'all' ? 'Tüm Aile' : personName(S, S.personFilter);
   if ($('#personLabelTop')) $('#personLabelTop').textContent = label;
   if ($('#personLabelSide')) $('#personLabelSide').textContent = label;
+  document.documentElement.dataset.personBg = personThemeSlot(S.personFilter);
 }
 
 function openPersonSwitcherSheet() {
@@ -469,11 +545,11 @@ function openPersonSwitcherSheet() {
     `<div class="sheet-title">Görünüm Kapsamı</div>` +
       `<div class="field-hint" style="margin-bottom:12px;">Seçtiğin kişi tüm ekranlarda (Kasa, Portföy, Akış, İçgörü) uygulanır.</div>` +
       `<div style="display:flex;flex-direction:column;gap:8px;">` +
-      `<button type="button" class="select-pill${S.personFilter === 'all' ? ' active' : ''}" data-ps="all" style="justify-content:space-between;width:100%;min-height:46px;"><span>Tüm Aile</span><span>${S.personFilter === 'all' ? '✓' : ''}</span></button>` +
+      `<button type="button" class="select-pill${S.personFilter === 'all' ? ' active' : ''}" data-ps="all" style="justify-content:space-between;width:100%;min-height:46px;"><span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,#2BB686,#DFB464);"></span>Tüm Aile</span><span>${S.personFilter === 'all' ? '✓' : ''}</span></button>` +
       active
         .map(
-          p =>
-            `<button type="button" class="select-pill${S.personFilter === p.id ? ' active' : ''}" data-ps="${p.id}" style="justify-content:space-between;width:100%;min-height:46px;"><span>${esc(p.name)}</span><span>${S.personFilter === p.id ? '✓' : ''}</span></button>`
+          (p, i) =>
+            `<button type="button" class="select-pill${S.personFilter === p.id ? ' active' : ''}" data-ps="${p.id}" style="justify-content:space-between;width:100%;min-height:46px;"><span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:10px;height:10px;border-radius:50%;background:${personThemeColor(p, i)};"></span>${esc(p.name)}</span><span>${S.personFilter === p.id ? '✓' : ''}</span></button>`
         )
         .join('') +
       `</div>` +
@@ -493,9 +569,41 @@ function openPersonSwitcherSheet() {
   $('#ps_manage').addEventListener('click', openSettingsSheet);
 }
 
+function requirePersonForAction(afterPick) {
+  if (S.personFilter !== 'all') {
+    if (afterPick) afterPick();
+    return;
+  }
+  const active = S.people.filter(p => !p.archived);
+  if (active.length === 0) return toast('Önce Ayarlar’dan bir kişi ekle');
+  openSheet(
+    `<div class="sheet-title">İşlem Kimin Adına Yapılacak?</div>` +
+      `<div class="field-hint" style="margin-bottom:12px;">Tüm Aile özet ekranında karışıklık olmaması için önce işlem yapılacak kişiyi seçin.</div>` +
+      `<div style="display:flex;flex-direction:column;gap:8px;">` +
+      active.map((p, i) =>
+        `<button type="button" class="select-pill" data-pick-p="${p.id}" style="justify-content:space-between;width:100%;min-height:46px;">` +
+        `<span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:10px;height:10px;border-radius:50%;background:${personThemeColor(p, i)};"></span>${esc(p.name)}</span>` +
+        `<span>→</span></button>`
+      ).join('') +
+      `</div>`,
+    { trackDirty: false }
+  );
+  $$('#sheetContent [data-pick-p]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      S.personFilter = btn.dataset.pickP;
+      S.addPersonId = S.personFilter;
+      closeSheet();
+      renderAllChrome();
+      renderView(S.view);
+      if (afterPick) afterPick();
+    });
+  });
+}
+
 // ---------- Navigasyon ----------
 function setView(v) {
   S.view = v;
+  haptic('light');
   $$('.view').forEach(el => el.classList.remove('active'));
   $(`#view-${v}`)?.classList.add('active');
   $$('.dock-tab').forEach(el => el.classList.toggle('active', el.dataset.view === v));
@@ -518,32 +626,163 @@ function renderKasa() {
   const expM = monthEntries.filter(e => e.kind === 'gider').reduce((a, e) => a + e.amount, 0);
   const netM = round2(incM - expM);
 
+  let goldVal = 0;
+  let silverVal = 0;
+  let otherMetalVal = 0;
+  for (const h of ov.metalLedger?.holdings || []) {
+    if (S.personFilter !== 'all' && h.personId !== S.personFilter) continue;
+    if (h.remaining <= 1e-9) continue;
+    const mat = normKey(h.material || '');
+    if (/gümüş|gumus/.test(mat)) silverVal += Number(h.value || 0);
+    else if (/altın|altin|çeyrek|ceyrek|yarım|yarim|tam|cumhuriyet|ata/.test(mat)) goldVal += Number(h.value || 0);
+    else otherMetalVal += Number(h.value || 0);
+  }
+  goldVal = round2(goldVal);
+  silverVal = round2(silverVal);
+  otherMetalVal = round2(otherMetalVal);
+
   $('#heroTitleLabel').textContent = ov.totalDebts > 0 ? 'Net Servet' : 'Toplam Servet';
   $('#heroNetWorth').innerHTML = fmtRich(ov.netWorth);
-  const kzSign = ov.investProfit >= 0 ? '+' : '';
-  $('#heroSubLine').textContent =
-    ov.totalDebts > 0
-      ? `Brüt Varlık ${fmtShort(ov.grossTotal)} · Borç ${fmtShort(ov.totalDebts)} · Açık K/Z ${kzSign}${fmtShort(ov.investProfit)}`
-      : `Ana Para ${fmtShort(ov.totalPrincipal)} · Açık K/Z ${kzSign}${fmtShort(ov.investProfit)}`;
+  const breakdownRows = [
+    ['Nakit', fmtShort(ov.cash)],
+    ['Altın', fmtShort(goldVal)],
+    ['Gümüş', fmtShort(silverVal)],
+    ['Fon', fmtShort(ov.fundValue)]
+  ];
+  if (otherMetalVal > 0.01) breakdownRows.push(['Diğer', fmtShort(otherMetalVal)]);
+  if (ov.totalDebts > 0) breakdownRows.push(['Borç', `−${fmtShort(ov.totalDebts)}`]);
+  $('#heroSubLine').innerHTML = breakdownRows
+    .map(([lbl, val]) => `<div class="hero-bd-row"><span>${lbl}</span><strong class="num">${val}</strong></div>`)
+    .join('');
+
+  const netLiqWorth = round2(ov.cash + ov.investNetLiquidation - ov.totalDebts);
+  const pName = id => S.people.find(p => p.id === id)?.name || id;
+  const claims = (ov.fundLedger?.stopajClaims || []).filter(c =>
+    S.personFilter === 'all' || c.fromPersonId === S.personFilter || c.toPersonId === S.personFilter
+  );
+  const metaEl = $('#heroMetaLine');
+  if (metaEl) {
+    const chips = [
+      `<span class="wealth-meta-chip">Stopaj sonrası net ${fmtShort(netLiqWorth)}</span>`,
+      ...claims.map(c => {
+        const isDebtor = S.personFilter === c.fromPersonId;
+        const txt = isDebtor
+          ? `Mahsup: ${esc(pName(c.fromPersonId))} ${fmtTry(c.amount)} borçlu (${esc(pName(c.toPersonId))})`
+          : `Mahsup: ${esc(pName(c.toPersonId))} ${fmtTry(c.amount)} alacaklı (${esc(pName(c.fromPersonId))})`;
+        return `<span class="wealth-meta-chip ${isDebtor ? 'neg' : 'pos'}">${txt}</span>`;
+      })
+    ];
+    metaEl.innerHTML = chips.join('');
+  }
 
   $('#kpiCashVal').textContent = fmtShort(ov.cash);
   $('#kpiPortfolioVal').textContent = fmtShort(ov.investValue);
   $('#kpiMonthVal').textContent = `${netM >= 0 ? '+' : ''}${fmtShort(netM)}`;
 
-  // İnce Jewel Dağılım Şeridi
-  const posTotal = Math.max(0, ov.cash) + Math.max(0, ov.fundValue) + Math.max(0, ov.metalValue);
+  // İnce Jewel Dağılım Şeridi (Nakit · Altın · Gümüş · Fonlar)
+  const posTotal = Math.max(0, ov.cash) + Math.max(0, ov.fundValue) + Math.max(0, goldVal) + Math.max(0, silverVal + otherMetalVal);
   const pct = v => (posTotal > 0 ? (Math.max(0, v) / posTotal) * 100 : 0);
   $('#allocCard').innerHTML =
     `<div class="alloc-bar">` +
     `<div class="alloc-seg cash" style="width:${pct(ov.cash)}%"></div>` +
     `<div class="alloc-seg fund" style="width:${pct(ov.fundValue)}%"></div>` +
-    `<div class="alloc-seg metal" style="width:${pct(ov.metalValue)}%"></div>` +
+    `<div class="alloc-seg metal" style="width:${pct(goldVal)}%"></div>` +
+    `<div class="alloc-seg" style="width:${pct(silverVal + otherMetalVal)}%;background:#94A3B8;"></div>` +
     `</div>` +
     `<div class="alloc-items">` +
     `<div class="alloc-item"><div class="l"><span class="dot cash"></span>Nakit</div><div class="v num">${fmtShort(ov.cash)}</div></div>` +
+    `<div class="alloc-item"><div class="l"><span class="dot metal"></span>Altın</div><div class="v num">${fmtShort(goldVal)}</div></div>` +
+    `<div class="alloc-item"><div class="l"><span class="dot" style="background:#94A3B8;"></span>Gümüş</div><div class="v num">${fmtShort(silverVal + otherMetalVal)}</div></div>` +
     `<div class="alloc-item"><div class="l"><span class="dot fund"></span>Fonlar</div><div class="v num">${fmtShort(ov.fundValue)}</div></div>` +
-    `<div class="alloc-item"><div class="l"><span class="dot metal"></span>Maden</div><div class="v num">${fmtShort(ov.metalValue)}</div></div>` +
     `</div>`;
+
+  // Tüm Aile modunda Hızlı İşlemler yerine Aile Bireyleri Özet Kartları göster
+  const isFamily = S.personFilter === 'all';
+  const qaTitle = $('#quickActionsTitle');
+  const ribbon = $('#kasaActionRibbon');
+  const famGrid = $('#familyMembersGrid');
+  if (qaTitle && ribbon && famGrid) {
+    if (isFamily) {
+      qaTitle.textContent = 'Aile Bireyleri';
+      ribbon.style.display = 'none';
+      famGrid.style.display = 'grid';
+      const activePeople = S.people.filter(p => !p.archived);
+      famGrid.innerHTML = activePeople.map((p, i) => {
+        const mOv = computeOverview(S, p.id);
+        const dot = personThemeColor(p, i);
+        const slot = personThemeSlot(p.id);
+        return (
+          `<div class="account-tile member-tile" data-enter-person="${p.id}" data-member-theme="${slot}" style="cursor:pointer;">` +
+          `<div class="member-art" aria-hidden="true"></div>` +
+          `<div class="member-body">` +
+          `<div class="a-top"><span class="a-name" style="display:inline-flex;align-items:center;gap:7px;"><span style="width:9px;height:9px;border-radius:50%;background:${dot};display:inline-block;"></span>${esc(p.name)}</span><span class="a-owner member-open-pill">Aç →</span></div>` +
+          `<div class="a-bal num">${fmt(mOv.netWorth)}</div>` +
+          `<div class="a-sub">Nakit ${fmtShort(mOv.cash)} · Portföy ${fmtShort(mOv.investValue)}</div>` +
+          `</div>` +
+          `</div>`
+        );
+      }).join('');
+      famGrid.querySelectorAll('[data-enter-person]').forEach(el =>
+        el.addEventListener('click', () => {
+          S.personFilter = el.dataset.enterPerson;
+          S.addPersonId = S.personFilter;
+          renderAllChrome();
+          renderView(S.view);
+        })
+      );
+    } else {
+      qaTitle.textContent = 'Hızlı işlemler';
+      ribbon.style.display = '';
+      famGrid.style.display = 'none';
+    }
+  }
+  if ($('#addAccountBtn')) $('#addAccountBtn').style.display = isFamily ? 'none' : '';
+  if ($('#addDebtBtn')) $('#addDebtBtn').style.display = isFamily ? 'none' : '';
+
+  // Yatırım Performansı (İlk Yatırılan vs Stopaj & Satış Sonrası Net Değer + Kişi Listesi)
+  const invCard = $('#investSummaryCard');
+  if (invCard) {
+    const netLiqVal = round2(ov.investNetLiquidation);
+    const netPnl = round2(netLiqVal - ov.investCost);
+    const netPct = ov.investCost > 0 ? (netPnl / ov.investCost) * 100 : 0;
+    const netSign = netPnl >= 0 ? '+' : '−';
+    const netCls = netPnl >= 0 ? 'profit-pos' : 'profit-neg';
+
+    const scopedPeople = isFamily
+      ? S.people.filter(p => !p.archived)
+      : S.people.filter(p => p.id === S.personFilter);
+    const rowsHtml = scopedPeople.map((p, i) => {
+      const pOv = computeOverview(S, p.id);
+      if (pOv.investCost <= 0 && pOv.investNetLiquidation <= 0) return null;
+      const pNet = round2(pOv.investNetLiquidation - pOv.investCost);
+      const pSign = pNet >= 0 ? '+' : '−';
+      const pCls = pNet >= 0 ? 'profit-pos' : 'profit-neg';
+      const dot = personThemeColor(p, i);
+      return (
+        `<div class="invest-person-row">` +
+        `<span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><span style="width:8px;height:8px;border-radius:50%;background:${dot};flex-shrink:0;"></span>${esc(p.name)}</span>` +
+        `<span class="num" style="text-align:right;">${fmtShort(pOv.investCost)}</span>` +
+        `<span class="num" style="text-align:right;">${fmtShort(pOv.investNetLiquidation)}</span>` +
+        `<span class="num ${pCls}" style="text-align:right;font-weight:700;">${pSign}${fmtShort(Math.abs(pNet))}</span>` +
+        `</div>`
+      );
+    }).filter(Boolean).join('');
+
+    invCard.innerHTML =
+      `<div class="wealth-art" aria-hidden="true"></div>` +
+      `<div class="invest-summary-body">` +
+      `<div class="card-title"><span>Yatırım Performansı (Net Likidasyon)</span><span class="badge ${netPnl >= 0 ? 'gold' : 'warn'} num">${netSign}${fmtShort(Math.abs(netPnl))} (${netSign}%${Math.abs(netPct).toFixed(1)})</span></div>` +
+      `<div class="field-hint" style="margin:2px 0 8px;">Fonlar stopaj düşüldükten sonra, kıymetli madenler banka bozdurma/satış kuruyla hesaplanır.</div>` +
+      `<div class="invest-kpis">` +
+      `<div class="invest-kpi"><div class="lbl">İlk Yatırılan</div><div class="val num">${fmtShort(ov.investCost)}</div></div>` +
+      `<div class="invest-kpi"><div class="lbl">Şu Anki Net</div><div class="val num">${fmtShort(netLiqVal)}</div></div>` +
+      `<div class="invest-kpi"><div class="lbl">Net K/Z</div><div class="val num ${netCls}">${netSign}${fmtShort(Math.abs(netPnl))}</div></div>` +
+      `</div>` +
+      (rowsHtml
+        ? `<div class="invest-person-row head"><span>Kişi</span><span style="text-align:right;">Yatırılan</span><span style="text-align:right;">Net Değer</span><span style="text-align:right;">Net K/Z</span></div>` + rowsHtml
+        : '') +
+      `</div>`;
+  }
 
   // Yatay Kaydırılabilir Hesap Kartları (Kumbaralar)
   let types = S.incomeTypes.filter(t => !t.archived);
@@ -556,13 +795,15 @@ function renderKasa() {
       .map(t => {
         const b = computePotBalance(S, t.id);
         const inv = incomeTypeInvestmentStats(S, t.id, ov.fundLedger, ov.metalLedger);
+        const invSign = inv.profit >= 0 ? '+' : '';
+        const invCls = inv.profit >= 0 ? 'profit-pos' : 'profit-neg';
         return (
-          `<div class="account-tile" data-acct="${t.id}">` +
+          `<button type="button" class="account-tile" data-acct="${esc(t.id)}">` +
           `<div class="a-top"><div><div class="a-name">${esc(t.name)}</div><div class="a-owner">${esc(personName(S, t.personId))}</div></div>` +
           `<span style="font-size:12px;opacity:0.45;">›</span></div>` +
           `<div><div class="a-bal num ${b.balance < 0 ? 'neg' : ''}">${fmtRich(b.balance)}</div>` +
-          `<div class="a-sub">${inv.hasInvestment ? `Yatırım: ${fmtShort(inv.value)}` : `Gelen ${fmtShort(b.income)}`}</div></div>` +
-          `</div>`
+          `<div class="a-sub">${inv.hasInvestment ? `Yatırım: ${fmtShort(inv.value)} <span class="num ${invCls}">(${invSign}${fmtShort(inv.profit)})</span>` : `Gelen ${fmtShort(b.income)}`}</div></div>` +
+          `</button>`
         );
       })
       .join('');
@@ -623,6 +864,7 @@ function bindTxRows(container) {
 
 // ---------- KEYPAD-FIRST HIZLI İŞLEM ÇEKMECESİ ----------
 function openQuickEntrySheet(defaultMode = 'gider') {
+  haptic('medium');
   const persons = S.people.filter(p => !p.archived);
   const cats = S.expenseCategories.filter(c => !c.archived);
   const allTypes = S.incomeTypes.filter(t => !t.archived);
@@ -630,18 +872,20 @@ function openQuickEntrySheet(defaultMode = 'gider') {
 
   let mode = defaultMode;
   let selectedPersonId = S.personFilter !== 'all' ? S.personFilter : S.addPersonId || persons[0]?.id || '';
+  const personTypes = allTypes.filter(t => t.personId === selectedPersonId);
   let selectedCatId = cats[0]?.id || '';
-  let selectedPaidId = allTypes.some(t => t.id === lastSrc) ? lastSrc : allTypes[0]?.id || '';
-  let selectedIncTypeId = (allTypes.find(t => t.personId === selectedPersonId) || allTypes[0])?.id || '';
-  let selectedFromId = allTypes[0]?.id || '';
-  let selectedToId = (allTypes[1] || allTypes[0])?.id || '';
+  let selectedPaidId = personTypes.some(t => t.id === lastSrc) ? lastSrc : personTypes[0]?.id || '';
+  let selectedIncTypeId = personTypes[0]?.id || '';
+  let selectedFromId = personTypes[0]?.id || '';
+  let selectedToId = (allTypes.find(t => t.id !== selectedFromId) || allTypes[0])?.id || '';
 
   openSheet(
-    `<div class="sheet-title">Yeni İşlem</div>` +
+    `<div class="sheet-title">Yeni İşlem · ${esc(personName(S, selectedPersonId))}</div>` +
       `<div class="segmented" id="qe_tabs">` +
       `<button type="button" data-m="gider">Gider</button>` +
       `<button type="button" data-m="gelir">Gelir</button>` +
       `<button type="button" data-m="transfer">Transfer</button>` +
+      `<button type="button" data-m="duzeltme">Düzeltme</button>` +
       `</div>` +
       `<div class="entry-amount-stage">` +
       `<input type="text" inputmode="decimal" id="qe_amount" class="entry-amount-input" placeholder="₺0,00">` +
@@ -650,14 +894,12 @@ function openQuickEntrySheet(defaultMode = 'gider') {
       `<button type="button" class="quick-amt-btn" data-add="250">+250</button>` +
       `<button type="button" class="quick-amt-btn" data-add="500">+500</button>` +
       `<button type="button" class="quick-amt-btn" data-add="1000">+1.000</button>` +
+      `<button type="button" class="quick-amt-btn" id="qe_fill_all" style="display:none;">Tamamını Sıfırla</button>` +
       `</div></div>` +
       `<div id="qe_cat_block" class="field"><label>Kategori</label><div class="pill-grid" id="qe_cat_pills"></div></div>` +
       `<div id="qe_acct_block" class="field"><label id="qe_acct_lbl">Hesap / Kaynak</label><div class="pill-grid" id="qe_acct_pills"></div></div>` +
       `<div id="qe_tr_to_block" class="field" style="display:none;"><label>Hedef Hesap</label><div class="pill-grid" id="qe_tr_to_pills"></div></div>` +
-      `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">` +
-      `<div class="field"><label>Kişi</label><select id="qe_person">${persons.map(p => `<option value="${p.id}"${p.id === selectedPersonId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` +
       `<div class="field"><label>Tarih</label><input type="date" id="qe_date" value="${todayStr()}"></div>` +
-      `</div>` +
       `<div class="field"><label>Not (opsiyonel)</label><input type="text" id="qe_note" placeholder="Örn: Market, kahve, fatura…"></div>` +
       `<button type="button" class="btn-primary expense" id="qe_submit">Gideri Kaydet</button>`
   );
@@ -667,10 +909,11 @@ function openQuickEntrySheet(defaultMode = 'gider') {
     const isExp = mode === 'gider';
     const isInc = mode === 'gelir';
     const isTrf = mode === 'transfer';
+    const isAdj = mode === 'duzeltme';
 
     $('#qe_cat_block').style.display = isExp ? '' : 'none';
     $('#qe_tr_to_block').style.display = isTrf ? '' : 'none';
-    $('#qe_acct_lbl').textContent = isExp ? 'Ödeme Hesabı' : isInc ? 'Gelir Kaynağı' : 'Çıkış Hesabı';
+    $('#qe_acct_lbl').textContent = isExp ? 'Ödeme Hesabı' : isInc ? 'Gelir Kaynağı' : isAdj ? 'Düzeltme Yapılacak Hesap' : 'Çıkış Hesabı';
 
     const curCats = S.expenseCategories.filter(c => !c.archived);
     $('#qe_cat_pills').innerHTML =
@@ -700,17 +943,30 @@ function openQuickEntrySheet(defaultMode = 'gider') {
     });
 
     const curTypes = S.incomeTypes.filter(t => !t.archived);
-    const activeAcct = isExp ? selectedPaidId : isInc ? selectedIncTypeId : selectedFromId;
-    $('#qe_acct_pills').innerHTML = curTypes
-      .map(t => {
-        const bal = computePotBalance(S, t.id).balance;
-        return `<button type="button" class="select-pill${t.id === activeAcct ? ' active' : ''}" data-acct="${t.id}">${esc(t.name)} · ${esc(personName(S, t.personId))} <span class="num" style="opacity:0.7;">(${fmtShort(bal)})</span></button>`;
-      })
-      .join('');
+    const sourceTypes = curTypes.filter(t => t.personId === selectedPersonId);
+    if (!sourceTypes.some(t => t.id === selectedPaidId)) selectedPaidId = sourceTypes[0]?.id || '';
+    if (!sourceTypes.some(t => t.id === selectedIncTypeId)) selectedIncTypeId = sourceTypes[0]?.id || '';
+    if (!sourceTypes.some(t => t.id === selectedFromId)) selectedFromId = sourceTypes[0]?.id || '';
+    const activeAcct = (isExp || isAdj) ? selectedPaidId : isInc ? selectedIncTypeId : selectedFromId;
+    $('#qe_acct_pills').innerHTML = sourceTypes.length
+      ? sourceTypes
+          .map(t => {
+            const bal = computePotBalance(S, t.id).balance;
+            return `<button type="button" class="select-pill${t.id === activeAcct ? ' active' : ''}" data-acct="${t.id}">${esc(t.name)} · ${esc(personName(S, t.personId))} <span class="num" style="opacity:0.7;">(${fmtShort(bal)})</span></button>`;
+          })
+          .join('')
+      : `<div class="field-hint" style="margin:0;">Bu kişinin aktif hesabı yok.</div>`;
+
+    const fillBtn = $('#qe_fill_all');
+    if (fillBtn) {
+      const activeBal = activeAcct ? computePotBalance(S, activeAcct).balance : 0;
+      fillBtn.style.display = (isAdj || isExp || isTrf) && activeBal > 0 ? '' : 'none';
+      fillBtn.textContent = isAdj ? 'Tamamını Sıfırla' : 'Tüm Tutar';
+    }
 
     $$('#qe_acct_pills [data-acct]').forEach(b =>
       b.addEventListener('click', () => {
-        if (isExp) selectedPaidId = b.dataset.acct;
+        if (isExp || isAdj) selectedPaidId = b.dataset.acct;
         else if (isInc) selectedIncTypeId = b.dataset.acct;
         else selectedFromId = b.dataset.acct;
         renderPills();
@@ -730,8 +986,8 @@ function openQuickEntrySheet(defaultMode = 'gider') {
     }
 
     const btn = $('#qe_submit');
-    btn.className = `btn-primary ${isExp ? 'expense' : isInc ? 'income' : 'gold'}`;
-    btn.textContent = isExp ? 'Gideri Kaydet' : isInc ? 'Geliri Kaydet' : 'Transferi Kaydet';
+    btn.className = `btn-primary ${(isExp || isAdj) ? 'expense' : isInc ? 'income' : 'gold'}`;
+    btn.textContent = isExp ? 'Gideri Kaydet' : isAdj ? 'Düzeltme Çıkışını Kaydet' : isInc ? 'Geliri Kaydet' : 'Transferi Kaydet';
   };
 
   $$('#qe_tabs button').forEach(b =>
@@ -740,7 +996,7 @@ function openQuickEntrySheet(defaultMode = 'gider') {
       renderPills();
     })
   );
-  $$('#sheetContent .quick-amt-btn').forEach(b =>
+  $$('#sheetContent .quick-amt-btn[data-add]').forEach(b =>
     b.addEventListener('click', () => {
       const cur = parseMoneyInput($('#qe_amount').value);
       const next = (Number.isFinite(cur) ? cur : 0) + Number(b.dataset.add);
@@ -748,8 +1004,12 @@ function openQuickEntrySheet(defaultMode = 'gider') {
       S.sheetDirty = true;
     })
   );
-  $('#qe_person').addEventListener('change', e => {
-    selectedPersonId = e.target.value;
+  $('#qe_fill_all')?.addEventListener('click', () => {
+    const acctId = mode === 'transfer' ? selectedFromId : selectedPaidId;
+    const bal = acctId ? computePotBalance(S, acctId).balance : 0;
+    if (!(bal > 0)) return toast('Seçili hesapta bakiye yok');
+    $('#qe_amount').value = String(round2(bal)).replace('.', ',');
+    S.sheetDirty = true;
   });
 
   renderPills();
@@ -760,9 +1020,39 @@ function openQuickEntrySheet(defaultMode = 'gider') {
     if (!(amount > 0)) return toast('Geçerli bir tutar gir');
     const date = $('#qe_date').value || todayStr();
     const note = $('#qe_note').value.trim();
-    const personId = $('#qe_person').value || selectedPersonId;
+    const personId = selectedPersonId;
 
-    if (mode === 'gider') {
+    if (mode === 'duzeltme') {
+      const paid = S.incomeTypes.find(t => t.id === selectedPaidId);
+      if (!paid) return toast('Düzeltme yapılacak hesap seç');
+      try {
+        localStorage.setItem(LAST_SOURCE_KEY, paid.id);
+      } catch {}
+      runAtomic(
+        $('#qe_submit'),
+        draft => {
+          draft.transfers.push({
+            id: newId('tr'),
+            direction: 'cash_adjustment',
+            personId: paid.personId,
+            fromTypeId: paid.id,
+            toTypeId: null,
+            amount: round2(amount),
+            date,
+            label: 'Düzeltme Çıkışı',
+            sub: `${paid.name} · ${personName(S, paid.personId)}`,
+            note: note || 'Düzeltme çıkışı',
+            createdAt: new Date().toISOString()
+          });
+        },
+        'Düzeltme çıkışı kaydedildi',
+        () => {
+          closeSheet();
+          renderView(S.view);
+          toast('Düzeltme çıkışı kaydedildi ✓');
+        }
+      );
+    } else if (mode === 'gider') {
       const cat = S.expenseCategories.find(c => c.id === selectedCatId);
       const paid = S.incomeTypes.find(t => t.id === selectedPaidId);
       if (!cat || !paid) return toast('Kategori ve hesap seç');
@@ -858,14 +1148,59 @@ function renderPortfoy() {
   const relCls = ov.realizedProfit >= 0 ? 'profit-pos' : 'profit-neg';
   const relSign = ov.realizedProfit >= 0 ? '+' : '';
 
+  const pName = id => S.people.find(p => p.id === id)?.name || id;
+  const claims = (ov.fundLedger.stopajClaims || []).filter(c =>
+    S.personFilter === 'all' || c.fromPersonId === S.personFilter || c.toPersonId === S.personFilter
+  );
+  const offsetHtml = claims.length
+    ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:12px;color:var(--ink-soft);display:flex;flex-wrap:wrap;align-items:center;gap:8px;"><span>Stopaj Mahsubu:</span> ${claims.map((c, idx) => {
+        const txt = S.personFilter === c.fromPersonId
+          ? `<strong class="num profit-neg">${esc(pName(c.fromPersonId))} ${fmtTry(c.amount)} borçlu (${esc(pName(c.toPersonId))})</strong>`
+          : `<strong class="num profit-pos">${esc(pName(c.toPersonId))} ${fmtTry(c.amount)} alacaklı (${esc(pName(c.fromPersonId))})</strong>`;
+        return `<span style="display:inline-flex;align-items:center;gap:6px;">${txt}<button type="button" class="btn-ghost stopaj-settle-btn" data-from="${esc(c.fromPersonId)}" data-to="${esc(c.toPersonId)}" data-amt="${c.amount}" id="settle_claim_${idx}" style="min-height:24px;padding:2px 8px;font-size:11px;">Kapat</button></span>`;
+      }).join(' · ')}</div>`
+    : '';
+
+  const calcPersonDelta = pid => {
+    const fDelta = ov.fundLedger.lots
+      .filter(l => (pid === 'all' || l.personId === pid) && l.remaining > 1e-9)
+      .reduce((a, l) => a + Number(l.valueDelta || 0), 0);
+    const mDelta = ov.metalLedger.holdings
+      .filter(h => (pid === 'all' || h.personId === pid) && h.remaining > 1e-9)
+      .reduce((a, h) => a + Number(h.valueDelta || 0), 0);
+    return round2(fDelta + mDelta);
+  };
+
+  const netLiqPnl = round2(ov.investNetLiquidation - ov.investCost);
+  const netLiqCls = netLiqPnl >= 0 ? 'profit-pos' : 'profit-neg';
+  const netLiqSign = netLiqPnl >= 0 ? '+' : '−';
+  const totalNetPnl = round2(netLiqPnl + ov.realizedProfit);
+  const totalNetCls = totalNetPnl >= 0 ? 'profit-pos' : 'profit-neg';
+  const totalNetSign = totalNetPnl >= 0 ? '+' : '−';
+  const viewDelta = calcPersonDelta(S.personFilter);
+  const deltaBadge = Math.abs(viewDelta) >= 0.01
+    ? `<span style="margin-left:6px;font-size:11px;font-weight:700;" class="${viewDelta >= 0 ? 'profit-pos' : 'profit-neg'}">(${viewDelta >= 0 ? '+' : '−'}${fmtShort(Math.abs(viewDelta))} son kur)</span>`
+    : '';
+
   $('#portfoyHeroCard').innerHTML =
+    `<div class="wealth-art" aria-hidden="true"></div>` +
+    `<div class="portfoy-hero-body">` +
     `<div class="card-title"><span>Portföy Değeri</span><span class="badge gold">Net Likidasyon ${fmt(ov.investNetLiquidation)}</span></div>` +
-    `<div class="num" style="font-size:30px;font-weight:800;letter-spacing:-0.02em;">${fmtRich(ov.investValue)}</div>` +
+    `<div class="num" style="font-size:30px;font-weight:800;letter-spacing:-0.02em;">${fmtRich(ov.investValue)}${deltaBadge}</div>` +
     `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-soft);margin-top:6px;">` +
     `<span>Ana Para: <strong class="num">${fmt(ov.investCost)}</strong></span>` +
     `<span>Açık K/Z: <strong class="num ${kzCls}">${kzSign}${fmt(ov.investProfit)}</strong></span>` +
+    `<span>Net K/Z (Stopaj sonrası): <strong class="num ${netLiqCls}">${netLiqSign}${fmt(Math.abs(netLiqPnl))}</strong></span>` +
     `<span>Realize K/Z: <strong class="num ${relCls}">${relSign}${fmt(ov.realizedProfit)}</strong></span>` +
+    `<span>Toplam Net Sonuç: <strong class="num ${totalNetCls}">${totalNetSign}${fmt(Math.abs(totalNetPnl))}</strong></span>` +
+    `</div>` + offsetHtml +
     `</div>`;
+
+  $$('#portfoyHeroCard .stopaj-settle-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      openStopajSettlementSheet(btn.dataset.from, btn.dataset.to, Number(btn.dataset.amt || 0));
+    });
+  });
 
   $$('#portfoyFilterTabs button').forEach(b => b.classList.toggle('active', b.dataset.pf === S.portfoyTab));
 
@@ -873,26 +1208,75 @@ function renderPortfoy() {
   const allocEl = $('#portfoyAllocCard');
 
   // Dağılım yan kartı
+  const isFamily = S.personFilter === 'all';
+  if ($('#portfoyAddBtn')) $('#portfoyAddBtn').style.display = isFamily ? 'none' : '';
   const metalPct = ov.investValue > 0 ? Math.round((ov.metalValue / ov.investValue) * 100) : 0;
   const fundPct = ov.investValue > 0 ? 100 - metalPct : 0;
+  const familySharesHtml = isFamily
+    ? `<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--hairline);">` +
+      `<div style="font-size:11.5px;font-weight:700;color:var(--ink-soft);margin-bottom:6px;">Kişi Bazlı Kâr / Zarar (Son Kurlara Göre)</div>` +
+      S.people.filter(p => !p.archived).map((p, i) => {
+        const pOv = computeOverview(S, p.id);
+        if (pOv.investValue <= 0 && pOv.investCost <= 0 && Math.abs(pOv.realizedProfit) < 0.01) return '';
+        const sharePct = ov.investValue > 0 ? Math.round((pOv.investValue / ov.investValue) * 100) : 0;
+        const pOpenNet = round2(pOv.investNetLiquidation - pOv.investCost);
+        const pTotalNet = round2(pOpenNet + pOv.realizedProfit);
+        const pTotalPct = pOv.investCost > 0 ? (pTotalNet / pOv.investCost) * 100 : 0;
+        const pCls = pTotalNet >= 0 ? 'profit-pos' : 'profit-neg';
+        const pSign = pTotalNet >= 0 ? '+' : '−';
+        const pDelta = calcPersonDelta(p.id);
+        const deltaTxt = Math.abs(pDelta) >= 0.01
+          ? ` · Son kur ${pDelta >= 0 ? '+' : '−'}${fmtShort(Math.abs(pDelta))}`
+          : '';
+        return (
+          `<div data-portfoy-person="${p.id}" style="padding:7px 4px;cursor:pointer;border-top:1px dashed var(--hairline);">` +
+          `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">` +
+          `<span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;"><span style="width:8px;height:8px;border-radius:50%;background:${personThemeColor(p, i)};"></span>${esc(p.name)} <span style="color:var(--ink-faint);font-weight:500;">(%${sharePct})</span></span>` +
+          `<span class="num"><strong class="${pCls}">${pSign}${fmtShort(Math.abs(pTotalNet))} (${pSign}%${Math.abs(pTotalPct).toFixed(1)})</strong></span>` +
+          `</div>` +
+          `<div class="num" style="font-size:11px;color:var(--ink-soft);margin-top:2px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">` +
+          `<span>Net Değer ${fmtShort(pOv.investNetLiquidation)}</span>` +
+          `<span>Açık ${pOpenNet >= 0 ? '+' : '−'}${fmtShort(Math.abs(pOpenNet))} · Realize ${pOv.realizedProfit >= 0 ? '+' : '−'}${fmtShort(Math.abs(pOv.realizedProfit))}${deltaTxt}</span>` +
+          `</div>` +
+          `</div>`
+        );
+      }).join('') +
+      `</div>`
+    : '';
+
   allocEl.innerHTML =
-    `<div class="card-title">Varlık Dağılımı & Hızlı İşlemler</div>` +
+    `<div class="card-title">${isFamily ? 'Varlık Dağılımı & Kişi Payları' : 'Varlık Dağılımı & Hızlı İşlemler'}</div>` +
     `<div class="bar-row"><div class="bar-top"><span class="name">Kıymetli Maden</span><span class="amt num">${fmt(ov.metalValue)} (%${metalPct})</span></div><div class="bar-track"><div class="bar-fill gold" style="width:${metalPct}%"></div></div></div>` +
     `<div class="bar-row"><div class="bar-top"><span class="name">Yatırım Fonları</span><span class="amt num">${fmt(ov.fundValue)} (%${fundPct})</span></div><div class="bar-track"><div class="bar-fill" style="width:${fundPct}%"></div></div></div>` +
-    `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">` +
-    `<button type="button" class="btn-ghost" id="p_buy_metal" style="flex:1;min-height:40px;font-size:12.5px;">+ Maden Al</button>` +
-    `<button type="button" class="btn-ghost" id="p_buy_fund" style="flex:1;min-height:40px;font-size:12.5px;">+ Fon Al</button>` +
-    `<button type="button" class="btn-ghost" id="p_sell_any" style="flex:1;min-height:40px;font-size:12.5px;">Satış Yap</button>` +
-    `</div>`;
+    familySharesHtml +
+    (isFamily
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;"><span class="field-hint" style="margin:0;">Alım veya satış için kişi seçin.</span><button type="button" class="btn-ghost" id="p_pick_person" style="min-height:36px;padding:6px 12px;font-size:12px;">Kişi Seç</button></div>`
+      : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">` +
+        `<button type="button" class="btn-ghost" id="p_buy_metal" style="flex:1;min-height:40px;font-size:12.5px;">+ Maden Al</button>` +
+        `<button type="button" class="btn-ghost" id="p_buy_fund" style="flex:1;min-height:40px;font-size:12.5px;">+ Fon Al</button>` +
+        `<button type="button" class="btn-ghost" id="p_sell_any" style="flex:1;min-height:40px;font-size:12.5px;">Satış Yap</button>` +
+        `</div>`);
 
-  $('#p_buy_metal').addEventListener('click', () => openHoldingSheet(null));
-  $('#p_buy_fund').addEventListener('click', () => openFundLotSheet(null));
-  $('#p_sell_any').addEventListener('click', openSellSelectorSheet);
+  if (isFamily) {
+    $('#p_pick_person')?.addEventListener('click', openPersonSwitcherSheet);
+    allocEl.querySelectorAll('[data-portfoy-person]').forEach(el =>
+      el.addEventListener('click', () => {
+        S.personFilter = el.dataset.portfoyPerson;
+        S.addPersonId = S.personFilter;
+        renderAllChrome();
+        renderView('portfoy');
+      })
+    );
+  } else {
+    $('#p_buy_metal').addEventListener('click', () => openHoldingSheet(null));
+    $('#p_buy_fund').addEventListener('click', () => openFundLotSheet(null));
+    $('#p_sell_any').addEventListener('click', openSellSelectorSheet);
+  }
 
   if (S.portfoyTab === 'sales') {
     const fSales = ov.fundLedger.sales
       .filter(s => S.personFilter === 'all' || s.personId === S.personFilter)
-      .map(s => ({ kind: 'fund_sale', date: s.saleDate, title: `${s.fundName} Fon Satışı`, sub: `${fmtNum(s.quantity, 4)} adet · Stopaj ${fmtTry(s.stopaj)}`, netProfit: s.netProfit, proceeds: s.netProceeds, id: s.id }));
+      .map(s => ({ kind: 'fund_sale', date: s.saleDate, title: `${s.fundName} Fon Satışı`, sub: `${fmtNum(s.quantity, 4)} adet · ${s.stopajPending ? 'Stopaj bekleniyor' : (s.hasActualStopaj ? 'Stopaj ' : 'Tahmini stopaj ')+fmtTry(s.stopaj)}`, netProfit: s.netProfit, proceeds: s.netProceeds, pending: s.stopajPending, id: s.id }));
     const mSales = ov.metalLedger.sales
       .filter(s => S.personFilter === 'all' || s.personId === S.personFilter)
       .map(s => ({ kind: 'metal_sale', date: s.saleDate, title: `${s.material} Satışı`, sub: `${fmtNum(s.quantity)} ${s.unit} · ${s.bank || '—'}`, netProfit: s.netProfit, proceeds: s.proceeds, id: s.id }));
@@ -907,7 +1291,7 @@ function renderPortfoy() {
             `<div class="position-row" data-stype="${s.kind}" data-sid="${s.id}">` +
             `<div class="tx-ico ${s.kind === 'fund_sale' ? 'fund' : 'metal'}">${categoryIconSvg(s.title, s.kind === 'fund_sale' ? 'fund' : 'metal')}</div>` +
             `<div class="tx-main"><div class="tx-label">${esc(s.title)}</div><div class="tx-sub">${dayLabel(s.date)} · ${esc(s.sub)}</div></div>` +
-            `<div class="position-right"><div class="position-val num">${fmt(s.proceeds)}</div><div class="position-pnl num ${s.netProfit >= 0 ? 'profit-pos' : 'profit-neg'}">${s.netProfit >= 0 ? '+' : ''}${fmt(s.netProfit)} kâr</div></div>` +
+            `<div class="position-right">${s.pending ? 'Bekliyor' : `<div class="position-val num">${fmt(s.proceeds)}</div><div class="position-pnl num ${s.netProfit >= 0 ? 'profit-pos' : 'profit-neg'}">${s.netProfit >= 0 ? '+' : ''}${fmt(s.netProfit)} sonuç</div>`}</div>` +
             `</div>`
         )
         .join('');
@@ -991,14 +1375,37 @@ function renderPortfoy() {
 
   listEl.innerHTML = positions
     .map((p, idx) => {
-      const profit = round2(p.value - p.cost);
+      const netBase = p.type === 'fund' ? p.netLiq : p.value;
+      const profit = round2(netBase - p.cost);
       const pct = p.cost > 0 ? (profit / p.cost) * 100 : 0;
       const sign = profit >= 0 ? '+' : '';
       const title = p.type === 'metal' ? p.material : `${p.fundName} Fonu`;
+      let ownerInfo = '';
+      if (isFamily) {
+        const byOwn = new Map();
+        for (const it of p.items) {
+          byOwn.set(it.personId, round4((byOwn.get(it.personId) || 0) + Number(it.remaining || 0)));
+        }
+        const parts = Array.from(byOwn.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([pid, q]) => `${pName(pid)} ${fmtNum(q, p.type === 'fund' ? 0 : 2)}`);
+        if (parts.length > 0) ownerInfo = ` · ${parts.join(', ')}`;
+      } else if (p.type === 'fund') {
+        ownerInfo = ` · Net ${fmt(p.netLiq)}`;
+      }
+      const posDelta = round2(p.items.reduce((a, it) => a + Number(it.valueDelta || 0), 0));
       const subtitle =
-        p.type === 'metal'
+        (p.type === 'metal'
           ? `${p.bank || 'Banka yok'} · ${fmtNum(p.qty)} ${p.unit}`
-          : `${fmtNum(p.qty, 4)} adet · ${p.items.length} lot`;
+          : `${fmtNum(p.qty, 4)} adet · ${p.items.length} lot`) + ownerInfo;
+      const metaParts = [];
+      if (p.type === 'fund') metaParts.push(`Net ${fmt(p.netLiq)}`);
+      if (Math.abs(posDelta) >= 0.01) {
+        const dCls = posDelta >= 0 ? 'profit-pos' : 'profit-neg';
+        const dSign = posDelta >= 0 ? '+' : '−';
+        metaParts.push(`<span class="${dCls}" style="font-weight:600;">Son kur ${dSign}${fmtShort(Math.abs(posDelta))}</span>`);
+      }
+      const metaLineHtml = metaParts.length ? `<div class="tx-sub num" style="margin-top:2px;">${metaParts.join(' · ')}</div>` : '';
       const badge =
         p.type === 'metal'
           ? p.priceStatus === 'live_group'
@@ -1011,7 +1418,7 @@ function renderPortfoy() {
       return (
         `<div class="position-row" data-pidx="${idx}">` +
         `<div class="tx-ico ${p.type}">${categoryIconSvg(title, p.type)}</div>` +
-        `<div class="tx-main"><div class="tx-label">${esc(title)}${badge}</div><div class="tx-sub">${esc(subtitle)}</div></div>` +
+        `<div class="tx-main"><div class="tx-label">${esc(title)}${badge}</div><div class="tx-sub">${esc(subtitle)}</div>${metaLineHtml}</div>` +
         `<div class="position-right"><div class="position-val num">${fmt(p.value)}</div>` +
         `<div class="position-pnl num ${profit >= 0 ? 'profit-pos' : 'profit-neg'}">${sign}${fmt(profit)} (${sign}${fmtNum(pct, 1)}%)</div></div>` +
         `</div>`
@@ -1022,12 +1429,65 @@ function renderPortfoy() {
   listEl.querySelectorAll('.position-row').forEach(row => {
     row.addEventListener('click', () => openAssetDetailSheet(positions[Number(row.dataset.pidx)]));
   });
+
+  renderSourcePerformance($('#portfoySourcePerfBox'), ov);
+}
+
+/**
+ * Gelir kaynağı (hesap) bazında yatırım ana parası, güncel değer ve kâr/zarar özetini çizer.
+ */
+function renderSourcePerformance(boxEl, ov) {
+  if (!boxEl) return;
+  const overview = ov || computeOverview(S, S.personFilter);
+  const srcTypes = S.incomeTypes.filter(t => S.personFilter === 'all' || t.personId === S.personFilter);
+  const srcRows = srcTypes
+    .map(t => ({ t, inv: incomeTypeInvestmentStats(S, t.id, overview.fundLedger, overview.metalLedger) }))
+    .filter(x => x.inv.hasInvestment)
+    .sort((a, b) => b.inv.value - a.inv.value);
+  boxEl.innerHTML = srcRows.length
+    ? srcRows
+        .map(({ t, inv }) => {
+          const pct = inv.cost > 0 ? (inv.profit / inv.cost) * 100 : 0;
+          const sign = inv.profit >= 0 ? '+' : '';
+          const cls = inv.profit >= 0 ? 'profit-pos' : 'profit-neg';
+          return (
+            `<div class="cat-row" data-src-acct="${esc(t.id)}" style="cursor:pointer;">` +
+            `<div><div class="cat-name">${esc(t.name)} · <span style="opacity:0.65;font-weight:500;">${esc(personName(S, t.personId))}</span></div>` +
+            `<div class="pot-sub num">Ana Para: ${fmtShort(inv.cost)} → Güncel: ${fmtShort(inv.value)}</div></div>` +
+            `<div class="num ${cls}" style="font-weight:700;text-align:right;">${sign}${fmt(inv.profit)}<div style="font-size:11px;opacity:0.85;">(${sign}%${fmtNum(pct, 1)})</div></div>` +
+            `</div>`
+          );
+        })
+        .join('')
+    : `<div class="empty" style="border:none;">Gelir kaynağına bağlı aktif yatırım yok.</div>`;
+  boxEl.querySelectorAll('[data-src-acct]').forEach(el => {
+    el.addEventListener('click', () => openIncomeTypeSheet(el.dataset.srcAcct));
+  });
 }
 
 function openAssetDetailSheet(pos) {
   if (!pos) return;
   const profit = round2(pos.value - pos.cost);
+  const posDelta = round2(pos.items.reduce((a, it) => a + Number(it.valueDelta || 0), 0));
   const title = pos.type === 'metal' ? `${pos.material} · ${pos.bank || '—'}` : `${pos.fundName} Yatırım Fonu`;
+  let extraTiles = '';
+  if (pos.type === 'fund') {
+    const netLiqPnl = round2(pos.netLiq - pos.cost);
+    const fl = computeFundLedger(S);
+    const realized = round2(
+      fl.sales
+        .filter(s => !s.stopajPending && fundKey(s.fundName) === fundKey(pos.fundName) && (S.personFilter === 'all' || s.personId === S.personFilter))
+        .reduce((a, s) => a + Number(s.netProfit || 0), 0)
+    );
+    extraTiles =
+      `<div class="stat-tile"><div class="l">Stopaj Sonrası Net</div><div class="v num">${fmt(pos.netLiq)}</div></div>` +
+      `<div class="stat-tile"><div class="l">Net K/Z (Stopaj sonrası)</div><div class="v num ${netLiqPnl >= 0 ? 'income' : 'expense'}">${netLiqPnl >= 0 ? '+' : '−'}${fmt(Math.abs(netLiqPnl))}</div></div>` +
+      `<div class="stat-tile"><div class="l">Realize Fon K/Z</div><div class="v num ${realized >= 0 ? 'income' : 'expense'}">${realized >= 0 ? '+' : '−'}${fmt(Math.abs(realized))}</div></div>` +
+      (Math.abs(posDelta) >= 0.01 ? `<div class="stat-tile"><div class="l">Son Kur Değişimi</div><div class="v num ${posDelta >= 0 ? 'income' : 'expense'}">${posDelta >= 0 ? '+' : '−'}${fmt(Math.abs(posDelta))}</div></div>` : '');
+  } else if (Math.abs(posDelta) >= 0.01) {
+    extraTiles = `<div class="stat-tile"><div class="l">Son Kur Değişimi</div><div class="v num ${posDelta >= 0 ? 'income' : 'expense'}">${posDelta >= 0 ? '+' : '−'}${fmt(Math.abs(posDelta))}</div></div>`;
+  }
+  const canAct = S.personFilter !== 'all';
 
   openSheet(
     `<div class="sheet-title">${esc(title)}</div>` +
@@ -1036,28 +1496,37 @@ function openAssetDetailSheet(pos) {
       `<div class="stat-tile"><div class="l">Güncel Değer</div><div class="v num">${fmt(pos.value)}</div></div>` +
       `<div class="stat-tile"><div class="l">Ana Para</div><div class="v num">${fmt(pos.cost)}</div></div>` +
       `<div class="stat-tile"><div class="l">Açık K/Z</div><div class="v num ${profit >= 0 ? 'income' : 'expense'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div></div>` +
+      extraTiles +
       `</div>` +
-      `<div style="display:flex;gap:8px;margin-bottom:14px;">` +
-      `<button type="button" class="btn-primary gold" id="ad_add" style="flex:1;margin-top:0;">+ Alış</button>` +
-      `<button type="button" class="btn-ghost" id="ad_sell" style="flex:1;">Satış (FIFO)</button>` +
-      `<button type="button" class="btn-ghost" id="ad_price" style="flex:1;">Fiyat</button>` +
-      `</div>` +
+      (canAct
+        ? `<div style="display:flex;gap:8px;margin-bottom:14px;">` +
+          `<button type="button" class="btn-primary gold" id="ad_add" style="flex:1;margin-top:0;">+ Alış</button>` +
+          `<button type="button" class="btn-ghost" id="ad_sell" style="flex:1;">Satış (FIFO)</button>` +
+          `<button type="button" class="btn-ghost" id="ad_price" style="flex:1;">Fiyat</button>` +
+          `</div>`
+        : `<div class="field-hint" style="margin-bottom:12px;">Alım veya satış işlemi için üstten bir kişi seçin.</div>`) +
       `<div class="card-title">Alış Lotları (Düzenlemek için dokun)</div>` +
       pos.items
-        .map(
-          it =>
+        .map(it => {
+          const srcName = it.incomeTypeId ? S.incomeTypes.find(t => t.id === it.incomeTypeId)?.name : '';
+          const lotVal = pos.type === 'fund' ? Number(it.netLiquidationValue ?? it.value ?? 0) : Number(it.value || 0);
+          const pnl = pos.type === 'fund' ? Number(it.netUnrealizedProfit ?? it.profit ?? 0) : Number(it.profit || 0);
+          const pnlCls = pnl >= 0 ? 'profit-pos' : 'profit-neg';
+          const pnlSign = pnl >= 0 ? '+' : '−';
+          return (
             `<div class="cat-row" data-lotid="${it.id}" style="cursor:pointer;">` +
-            `<div class="cat-name">${dayLabel(it.purchaseDate)} · ${esc(personName(S, it.personId))}<div class="pot-sub">Kalan ${fmtNum(it.remaining, pos.type === 'fund' ? 4 : 2)} @ ${fmtTry(it.purchasePrice)}</div></div>` +
-            `<div class="num" style="font-weight:700;">${fmt(it.value)}</div>` +
+            `<div class="cat-name">${dayLabel(it.purchaseDate)} · ${esc(personName(S, it.personId))}${srcName ? ` · <span style="opacity:0.65;font-weight:500;">${esc(srcName)}</span>` : ''}<div class="pot-sub">Kalan ${fmtNum(it.remaining, pos.type === 'fund' ? 4 : 2)} @ ${fmtTry(it.purchasePrice)} · Alış: ${fmt(it.cost)}</div></div>` +
+            `<div class="num" style="font-weight:700;text-align:right;">${fmt(lotVal)}<div class="pot-sub ${pnlCls}" style="font-weight:600;">${pnlSign}${fmt(Math.abs(pnl))}</div></div>` +
             `</div>`
-        )
+          );
+        })
         .join(''),
     { trackDirty: false }
   );
 
-  $('#ad_add').addEventListener('click', () => (pos.type === 'metal' ? openHoldingSheet(null) : openFundLotSheet(null)));
-  $('#ad_sell').addEventListener('click', () => (pos.type === 'metal' ? openMetalSaleSheet() : openFundSaleSheet()));
-  $('#ad_price').addEventListener('click', () => (pos.type === 'metal' ? openPricesSheet() : openFundPricesSheet()));
+  $('#ad_add')?.addEventListener('click', () => (pos.type === 'metal' ? openHoldingSheet(null) : openFundLotSheet(null)));
+  $('#ad_sell')?.addEventListener('click', () => (pos.type === 'metal' ? openMetalSaleSheet() : openFundSaleSheet()));
+  $('#ad_price')?.addEventListener('click', () => (pos.type === 'metal' ? openPricesSheet() : openFundPricesSheet()));
   $$('#sheetContent [data-lotid]').forEach(row => {
     row.addEventListener('click', () => (pos.type === 'metal' ? openHoldingSheet(row.dataset.lotid) : openFundLotSheet(row.dataset.lotid)));
   });
@@ -1200,6 +1669,9 @@ function renderIcgoru() {
         )
         .join('')
     : `<div class="empty" style="border:none;">Kıymetli maden kaydı yok.</div>`;
+
+  // Kaynağa Göre Yatırım Getirisi
+  renderSourcePerformance($('#sourcePerfBox'));
 }
 
 // ---------- DRILLDOWN & YARDIMCI SHEET'LER ----------
@@ -1245,7 +1717,7 @@ function openDrilldownSheet(mode) {
 }
 
 function fundingOptionsHtml(selectedId) {
-  const types = S.incomeTypes.filter(t => !t.archived);
+  const types = S.incomeTypes.filter(t => !t.archived || t.id === selectedId);
   return (
     `<option value=""${!selectedId ? ' selected' : ''}>— Açılış Kaydı / Nakitten Düşme —</option>` +
     types
@@ -1261,10 +1733,22 @@ function openIncomeTypeSheet(id) {
   if (!t) return;
   const persons = S.people.filter(p => !p.archived);
   const potB = isNew ? { balance: 0 } : computePotBalance(S, t.id);
+  const inv = isNew ? { hasInvestment: false, cost: 0, value: 0, profit: 0 } : incomeTypeInvestmentStats(S, t.id);
+  const invPct = inv.cost > 0 ? (inv.profit / inv.cost) * 100 : 0;
+  const invSign = inv.profit >= 0 ? '+' : '';
+  const invCls = inv.profit >= 0 ? 'profit-pos' : 'profit-neg';
 
   openSheet(
     `<div class="sheet-title">${isNew ? 'Yeni Hesap / Gelir Kaynağı' : esc(t.name)}</div>` +
-      (!isNew ? `<div class="field-hint" style="margin-bottom:8px;">Mevcut Bakiye: <strong>${fmt(potB.balance)}</strong></div>` : '') +
+      (!isNew ? `<div class="field-hint" style="margin-bottom:8px;">Mevcut Nakit: <strong>${fmt(potB.balance)}</strong></div>` : '') +
+      (!isNew && inv.hasInvestment
+        ? `<div class="surface-card" style="padding:10px 12px;margin-bottom:12px;">` +
+          `<div style="font-size:11.5px;font-weight:700;color:var(--ink-soft);margin-bottom:6px;">Bu Kaynaktan Yapılan Yatırımlar</div>` +
+          `<div class="cat-row"><div class="cat-name">Yatırılan Ana Para</div><div class="num">${fmt(inv.cost)}</div></div>` +
+          `<div class="cat-row"><div class="cat-name">Güncel Değer</div><div class="num" style="font-weight:700;">${fmt(inv.value)}</div></div>` +
+          `<div class="cat-row" style="border-bottom:none;"><div class="cat-name">Net Kâr / Zarar</div><div class="num ${invCls}" style="font-weight:800;">${invSign}${fmt(inv.profit)} (${invSign}%${fmtNum(invPct, 1)})</div></div>` +
+          `</div>`
+        : '') +
       `<div class="field"><label>Hesap Sahibi</label><select id="it_person">${persons.map(p => `<option value="${p.id}"${p.id === t.personId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` +
       `<div class="field"><label>Ad</label><input type="text" id="it_name" value="${esc(t.name)}" placeholder="Örn: Maaş"></div>` +
       `<div class="sheet-actions">` +
@@ -1628,63 +2112,213 @@ function openPricesSheet() {
     if (!seen.has(k)) seen.set(k, { material: h.material, bank: h.bank });
   }
   const groups = Array.from(seen.values());
-  if (groups.length === 0) return toast('Önce bir kıymetli maden ekle');
+  const fundSet = new Map();
+  for (const l of S.fundLots || []) {
+    const k = fundKey(l.fundName);
+    if (k && !fundSet.has(k)) fundSet.set(k, l.fundName.trim());
+  }
+  for (const c of S.fundConfigs || []) {
+    const k = fundKey(c.fundName);
+    if (k && !fundSet.has(k)) fundSet.set(k, c.fundName.trim());
+  }
+  for (const p of S.fundPrices || []) {
+    const k = fundKey(p.fundName);
+    if (k && !fundSet.has(k)) fundSet.set(k, p.fundName.trim());
+  }
+  const fundNames = Array.from(fundSet.values());
+  if (groups.length === 0 && fundNames.length === 0) return toast('Önce bir kıymetli maden veya fon ekle');
+
+  const canTriggerGh = Boolean(S.store.gh && !S.store.gh.readOnly);
 
   openSheet(
-    `<div class="sheet-title">Banka Kurları & Fiyat Güncelleme</div>` +
+    `<div class="sheet-title">Banka Kurları & Fon Fiyatları</div>` +
       `<div class="field-hint" style="margin-bottom:10px;">Alış/satış makası <strong>%5 üzerindeyse</strong> mesai dışı hatalı düşüşleri önlemek için otomatik koruma uygulanır.</div>` +
-      `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">` +
-      `<button type="button" class="btn-ghost" id="fetchPricesBtn" style="flex:1;">↻ Kurları Çek</button>` +
+      `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">` +
+      `<button type="button" class="btn-ghost" id="fetchPricesBtn" style="flex:1;">↻ Kurları & Fonları Çek</button>` +
+      (canTriggerGh ? `<button type="button" class="btn-ghost" id="triggerGhPricesBtn" style="flex:1;">⚡ Canlı Yenile (GitHub)</button>` : '') +
       `<label style="display:flex;align-items:center;gap:5px;font-size:12px;"><input type="checkbox" id="includeCoinsChk"> Sarrafiye</label>` +
       `</div><div id="fetchPricesStatus" class="field-hint" style="margin-bottom:10px;"></div>` +
+      (groups.length ? `<div class="sec-head" style="margin-top:4px;"><span class="sec-title">Kıymetli Madenler</span></div>` : '') +
       groups.map(g => {
         const cur = getGroupPrice(S, g.material, g.bank);
         return `<div class="cat-row"><div class="cat-name">${esc(g.material)}<div class="pot-sub">${esc(g.bank || '—')}</div></div><input type="text" inputmode="decimal" class="num-input price-input" data-material="${esc(g.material)}" data-bank="${esc(g.bank || '')}" value="${cur != null ? cur : ''}" style="width:120px;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--surface);color:var(--ink);padding:6px 10px;font-size:15px;"></div>`;
       }).join('') +
+      (fundNames.length ? `<div class="sec-head" style="margin-top:10px;"><span class="sec-title">Yatırım Fonları (TEFAS)</span></div>` : '') +
+      fundNames.map(fn => {
+        const cur = getFundPrice(S, fn);
+        return `<div class="cat-row"><div class="cat-name">${esc(fn)}<div class="pot-sub">Birim Pay Fiyatı</div></div><input type="text" inputmode="decimal" class="num-input fund-price-input" data-fund="${esc(fn)}" value="${cur != null ? cur : ''}" style="width:120px;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--surface);color:var(--ink);padding:6px 10px;font-size:15px;"></div>`;
+      }).join('') +
       `<div class="sheet-actions"><button type="button" class="btn-primary gold" id="savePricesBtn" style="margin-top:0;">Tümünü Kaydet</button></div>`
   );
+
+  const applyPricesData = (data) => {
+    const { matches, skippedWarnings, analysis } = matchFetchedPrices(groups, data, { includeCoins: $('#includeCoinsChk').checked });
+    const fundRes = matchFetchedFundPrices(fundNames, data);
+    let filled = 0;
+    $$('#sheetContent .price-input').forEach(inp => {
+      const m = matches.find(x => materialPriceKey(x.material, x.bank) === materialPriceKey(inp.dataset.material, inp.dataset.bank));
+      if (m) { inp.value = m.price; inp.style.borderColor = 'var(--gold)'; filled++; }
+    });
+    $$('#sheetContent .fund-price-input').forEach(inp => {
+      const fm = fundRes.matches.find(x => fundKey(x.fundName) === fundKey(inp.dataset.fund));
+      if (fm) { inp.value = fm.price; inp.style.borderColor = 'var(--gold)'; filled++; }
+    });
+    $('#fetchPricesStatus').innerHTML = `${filled} fiyat dolduruldu (${formatDateTime(analysis?.updatedAt || fundRes.updatedAt)}).` +
+      (skippedWarnings.length ? `<div class="badge warn" style="margin-top:6px;display:block;white-space:normal;">Makas Koruması: ${skippedWarnings.map(w => `${esc(w.sourceLabel)} (%${w.spreadPct} makas)`).join(', ')} atlandı.</div>` : '');
+  };
 
   $('#fetchPricesBtn').addEventListener('click', async () => {
     const st = $('#fetchPricesStatus');
     try {
-      const res = await fetch(`../prices.json?t=${Date.now()}`, { cache: 'no-store' });
-      const data = await res.json();
-      const { matches, skippedWarnings, analysis } = matchFetchedPrices(groups, data, { includeCoins: $('#includeCoinsChk').checked });
-      let filled = 0;
-      $$('#sheetContent .price-input').forEach(inp => {
-        const m = matches.find(x => materialPriceKey(x.material, x.bank) === materialPriceKey(inp.dataset.material, inp.dataset.bank));
-        if (m) { inp.value = m.price; inp.style.borderColor = 'var(--gold)'; filled++; }
-      });
-      st.innerHTML = `${filled} fiyat dolduruldu (${formatDateTime(analysis?.updatedAt)}).` +
-        (skippedWarnings.length ? `<div class="badge warn" style="margin-top:6px;display:block;white-space:normal;">Makas Koruması: ${skippedWarnings.map(w => `${esc(w.sourceLabel)} (%${w.spreadPct} makas)`).join(', ')} atlandı.</div>` : '');
+      let data = null;
+      if (S.store.gh) {
+        try { data = await S.store.gh.fetchRepoJson('prices.json'); } catch {}
+      }
+      if (!data) {
+        let res = await fetch(`./prices.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) res = await fetch(`../prices.json?t=${Date.now()}`, { cache: 'no-store' });
+        data = await res.json();
+      }
+      applyPricesData(data);
     } catch {
       st.textContent = 'prices.json okunamadı.';
     }
   });
 
+  if (canTriggerGh) {
+    $('#triggerGhPricesBtn').addEventListener('click', async () => {
+      const btn = $('#triggerGhPricesBtn');
+      const st = $('#fetchPricesStatus');
+      btn.disabled = true;
+      try {
+        const data = await S.store.gh.triggerPriceUpdateAndFetch(msg => { st.textContent = msg; });
+        applyPricesData(data);
+        toast('Canlı kurlar & EP1 güncellendi ✓');
+      } catch (err) {
+        st.textContent = err?.message || 'Canlı güncelleme başarısız.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
   $('#savePricesBtn').addEventListener('click', () => {
-    const updates = [];
+    const metalUpdates = [];
     $$('#sheetContent .price-input').forEach(inp => {
       const p = parseMoneyInput(inp.value);
-      if (Number.isFinite(p) && p > 0) updates.push({ material: inp.dataset.material, bank: inp.dataset.bank, price: round2(p) });
+      if (Number.isFinite(p) && p > 0) metalUpdates.push({ material: inp.dataset.material, bank: inp.dataset.bank, price: round2(p) });
     });
-    if (updates.length === 0) return toast('Geçerli fiyat gir');
+    const fundUpdates = [];
+    $$('#sheetContent .fund-price-input').forEach(inp => {
+      const p = parseMoneyInput(inp.value);
+      if (Number.isFinite(p) && p > 0) fundUpdates.push({ fundName: inp.dataset.fund, price: p });
+    });
+    const totalCount = metalUpdates.length + fundUpdates.length;
+    if (totalCount === 0) return toast('Geçerli fiyat gir');
     runAtomic($('#savePricesBtn'), draft => {
       const nowIso = new Date().toISOString();
-      for (const u of updates) {
+      for (const u of metalUpdates) {
         const key = materialPriceKey(u.material, u.bank);
         const ex = draft.material_prices.find(p => materialPriceKey(p.material, p.bank) === key);
         if (ex) {
-          if (Number(ex.price) > 0 && Number(ex.price) !== u.price) { ex.previousPrice = Number(ex.price); ex.previousPriceAt = nowIso; }
-          ex.price = u.price; ex.updatedAt = nowIso;
+          applyPriceBaselineUpdate(ex, u.price, nowIso);
         } else {
           draft.material_prices.push({ id: newId('mp'), material: u.material, bank: u.bank, price: u.price, updatedAt: nowIso, createdAt: nowIso });
+        }
+      }
+      for (const fu of fundUpdates) {
+        const key = fundKey(fu.fundName);
+        const ex = draft.fund_prices.find(p => fundKey(p.fundName) === key);
+        if (ex) {
+          applyPriceBaselineUpdate(ex, fu.price, nowIso);
+        } else {
+          draft.fund_prices.push({ id: newId('fp'), fundName: fu.fundName, price: fu.price, updatedAt: nowIso, createdAt: nowIso });
         }
       }
     }, 'Fiyatlar güncellendi', () => {
       closeSheet();
       renderView(S.view);
-      toast(`${updates.length} fiyat kaydedildi ✓`);
+      toast(`${totalCount} fiyat kaydedildi ✓`);
+    });
+  });
+}
+
+function renderStopajSettleChoices(prefix, ledger, personId) {
+  const pName = id => S.people.find(p => p.id === id)?.name || id;
+  const openDebts = (ledger.stopajClaims || []).filter(c => c.fromPersonId === personId);
+  if (!openDebts.length) return '';
+  return openDebts.map((c, i) =>
+    `<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:8px;cursor:pointer;">` +
+    `<input type="checkbox" class="${prefix}-settle-cb" data-to="${esc(c.toPersonId)}" data-amt="${c.amount}" id="${prefix}_settle_${i}">` +
+    `<span>Açık stopaj borcunu kapat: <strong>${esc(pName(c.toPersonId))} ${fmtTry(c.amount)} alacaklı</strong></span></label>`
+  ).join('');
+}
+
+function appendCheckedStopajSettlements(draft, prefix, fromPersonId, cashTypeId, date) {
+  const pName = id => draft.people.find(p => p.id === id)?.name || id;
+  $$(`.${prefix}-settle-cb:checked`).forEach(cb => {
+    const toPersonId = cb.dataset.to;
+    const amt = round2(Number(cb.dataset.amt || 0));
+    if (!toPersonId || !(amt > 0)) return;
+    const targetTypeId = cashTypeId
+      ? (draft.income_types.find(it => !it.archived && it.personId === toPersonId)?.id || null)
+      : null;
+    draft.transfers.push({
+      id: newId('tr'),
+      direction: 'pot_to_pot',
+      personId: fromPersonId,
+      fromTypeId: targetTypeId ? cashTypeId : null,
+      toTypeId: targetTypeId,
+      amount: amt,
+      date,
+      label: 'Stopaj Mahsup Ödemesi',
+      sub: `${pName(fromPersonId)} → ${pName(toPersonId)}`,
+      stopajSettlement: { fromPersonId, toPersonId },
+      createdAt: new Date().toISOString()
+    });
+  });
+}
+
+function openStopajSettlementSheet(fromPersonId, toPersonId, defaultAmount) {
+  const pName = id => S.people.find(p => p.id === id)?.name || id;
+  const fromDef = S.incomeTypes.find(it => !it.archived && it.personId === fromPersonId)?.id || '';
+  const toDef = S.incomeTypes.find(it => !it.archived && it.personId === toPersonId)?.id || '';
+  openSheet(
+    `<div class="sheet-title">Stopaj Mahsubunu Kapat</div>` +
+      `<div class="cat-row"><div class="cat-name">Borçlu → Alacaklı</div><div><strong>${esc(pName(fromPersonId))} → ${esc(pName(toPersonId))}</strong></div></div>` +
+      `<div class="field"><label for="ss_amt">Ödenecek Tutar (₺)</label><input type="text" inputmode="decimal" id="ss_amt" class="num-input" value="${defaultAmount}"></div>` +
+      `<div class="field"><label for="ss_from">Ödeme Hesabı (${esc(pName(fromPersonId))})</label><select id="ss_from">${fundingOptionsHtml(fromDef).replace('— Açılış Kaydı / Nakitten Düşme —', '— Nakit hesabına dokunma (Elden / Harici) —')}</select></div>` +
+      `<div class="field"><label for="ss_to">Alacaklı Hesabı (${esc(pName(toPersonId))})</label><select id="ss_to">${fundingOptionsHtml(toDef).replace('— Açılış Kaydı / Nakitten Düşme —', '— Nakit hesabına dokunma (Elden / Harici) —')}</select></div>` +
+      `<div class="field"><label for="ss_date">Tarih</label><input type="date" id="ss_date" value="${todayStr()}"></div>` +
+      `<div class="sheet-actions"><button type="button" class="btn-primary gold" id="ss_save" style="margin-top:0;">Mahsubu Kapat</button></div>`
+  );
+  $('#ss_save').addEventListener('click', () => {
+    const amt = round2(parseMoneyInput($('#ss_amt').value));
+    const fromTypeId = $('#ss_from').value || null;
+    const toTypeId = $('#ss_to').value || null;
+    const date = $('#ss_date').value || todayStr();
+    if (!(amt > 0)) return toast('Geçerli tutar gir');
+    if ((fromTypeId && !toTypeId) || (!fromTypeId && toTypeId)) {
+      return toast('Nakit transferi için hem gönderen hem alıcı hesap seç veya ikisini de boş bırak');
+    }
+    runAtomic($('#ss_save'), draft => {
+      draft.transfers.push({
+        id: newId('tr'),
+        direction: 'pot_to_pot',
+        personId: fromPersonId,
+        fromTypeId,
+        toTypeId,
+        amount: amt,
+        date,
+        label: 'Stopaj Mahsup Ödemesi',
+        sub: `${pName(fromPersonId)} → ${pName(toPersonId)}`,
+        stopajSettlement: { fromPersonId, toPersonId },
+        createdAt: new Date().toISOString()
+      });
+    }, 'Stopaj mahsubu kapatıldı', () => {
+      closeSheet();
+      renderView(S.view);
+      toast('Mahsup kapatıldı ✓');
     });
   });
 }
@@ -1708,8 +2342,14 @@ function openFundLotSheet(id) {
       `<div class="field"><label>Stopaj Oranı</label><select id="fl_stopaj">${STOPAJ_OPTIONS.map(o => `<option value="${o.val}"${Math.abs(o.val - curStopaj) < 0.001 ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>` +
       `<div class="field"><label>Ödeme Hesabı</label><select id="fl_incometype">${fundingOptionsHtml(raw.incomeTypeId)}</select></div>` +
       `<div class="field"><label>Tarih</label><input type="date" id="fl_date" value="${raw.purchaseDate || todayStr()}"></div>` +
+      `<div id="fl_settle_box">${isNew ? renderStopajSettleChoices('fl', ledger, raw.personId) : ''}</div>` +
       `<div class="sheet-actions">${isNew || locked ? '' : '<button type="button" class="btn-danger" id="fl_del">Sil</button>'}<button type="button" class="btn-primary gold" id="fl_save" style="margin-top:0;">Kaydet</button></div>`
   );
+  if (isNew) {
+    $('#fl_person').addEventListener('change', () => {
+      $('#fl_settle_box').innerHTML = renderStopajSettleChoices('fl', ledger, $('#fl_person').value);
+    });
+  }
 
   $('#fl_save').addEventListener('click', () => {
     const personId = $('#fl_person').value;
@@ -1743,6 +2383,7 @@ function openFundLotSheet(id) {
           id: lid, personId, incomeTypeId, linkedTransferId, fundingMode: linkedTransferId ? 'transfer' : 'opening',
           fundName, quantity: round4(quantity), remainingQuantity: round4(quantity), purchasePrice, stopajRate, purchaseDate, createdAt: new Date().toISOString()
         });
+        appendCheckedStopajSettlements(draft, 'fl', personId, incomeTypeId, purchaseDate);
       } else {
         const item = draft.fund_lots.find(x => x.id === raw.id);
         if (item) {
@@ -1771,6 +2412,61 @@ function openFundLotSheet(id) {
   }
 }
 
+function fundStopajFields(prefix, sale = {}) {
+  return `<div class="field"><label for="${prefix}_actual">Gerçek banka stopajı (₺)</label><input type="text" inputmode="decimal" id="${prefix}_actual" class="num-input" value="${sale.actualStopaj ?? ''}" placeholder="Bekleniyor · kesinti yoksa 0"><div class="field-hint">Banka işlemi tamamlayınca ekstredeki tutarı yaz.</div></div>` +
+    `<div class="field"><label for="${prefix}_payer">Kesintiyi paylaşan nakit hesabı</label><select id="${prefix}_payer">${fundingOptionsHtml(sale.stopajPayerTypeId).replace('— Açılış Kaydı / Nakitten Düşme —', '— Kesinti satışı yapan kişide —')}</select></div>` +
+    `<div class="field"><label for="${prefix}_share">Diğer kişinin üstlendiği tutar (₺)</label><input type="text" inputmode="decimal" id="${prefix}_share" class="num-input" value="${sale.sharedStopaj || ''}" placeholder="0"></div>`;
+}
+
+function readFundStopaj(prefix, proceeds, personId, toTypeId) {
+  const actualText = $(`#${prefix}_actual`).value.trim();
+  const shareText = $(`#${prefix}_share`).value.trim();
+  const actual = actualText ? parseMoneyInput(actualText) : null;
+  const share = shareText ? parseMoneyInput(shareText) : 0;
+  if (actual !== null && (!Number.isFinite(actual) || actual < 0 || round2(actual) > proceeds)) {
+    throw new Error('Stopaj 0 ile brüt satış tutarı arasında olmalı.');
+  }
+  if (!Number.isFinite(share) || share < 0 || (share > 0 && (actual === null || round2(share) > round2(actual)))) {
+    throw new Error('Paylaşılan tutar gerçek stopajı aşamaz.');
+  }
+  const payer = S.incomeTypes.find(t => t.id === $(`#${prefix}_payer`).value);
+  const recipient = S.incomeTypes.find(t => t.id === toTypeId);
+  if (share > 0 && (!payer || payer.personId === personId || recipient?.personId !== personId)) {
+    throw new Error('Paylaşım için başka bir kişiye ait kaynak ve satışı yapan kişiye ait hedef hesap seç.');
+  }
+  return {
+    confirmStopaj: true,
+    actualStopaj: actual === null ? null : round2(actual),
+    sharedStopaj: round2(share),
+    stopajPayerPersonId: share > 0 ? payer.personId : null,
+    stopajPayerTypeId: share > 0 ? payer.id : null
+  };
+}
+
+function syncFundSaleCash(draft, sale, proceeds) {
+  const writeTransfer = (idField, details) => {
+    const index = draft.transfers.findIndex(t => t.id === sale[idField]);
+    if (!details || details.amount <= 0) {
+      if (index >= 0) draft.transfers.splice(index, 1);
+      sale[idField] = null;
+      return;
+    }
+    if (index >= 0) Object.assign(draft.transfers[index], details);
+    else {
+      sale[idField] = newId('tr');
+      draft.transfers.push({id: sale[idField], date: sale.saleDate, linkedId: sale.id, createdAt: new Date().toISOString(), ...details});
+    }
+  };
+  writeTransfer('linkedTransferId', sale.toTypeId && sale.actualStopaj != null ? {
+    direction: 'to_cash', personId: sale.personId, fromTypeId: null, toTypeId: sale.toTypeId,
+    amount: round2(proceeds - sale.actualStopaj), label: `Fon Satışı · ${sale.fundName}`, sub: `${fmtNum(sale.quantity,4)} adet`
+  } : null);
+  writeTransfer('stopajShareTransferId', sale.sharedStopaj > 0 ? {
+    direction: 'pot_to_pot', personId: sale.stopajPayerPersonId, fromTypeId: sale.stopajPayerTypeId, toTypeId: sale.toTypeId,
+    amount: sale.sharedStopaj, label: `Aile içi stopaj payı · ${sale.fundName}`
+  } : null);
+}
+
 function openFundSaleSheet() {
   const persons = S.people.filter(p => !p.archived);
   const ledger = computeFundLedger(S);
@@ -1783,16 +2479,27 @@ function openFundSaleSheet() {
       `<div class="field"><label>Fon</label><input type="text" id="fs_name" value="${esc(fundNames[0])}"></div>` +
       `<div class="field"><label>Satış Adedi</label><input type="text" inputmode="decimal" id="fs_qty" class="num-input"></div>` +
       `<div class="field"><label>Satış Fiyatı (₺)</label><input type="text" inputmode="decimal" id="fs_price" class="num-input"></div>` +
-      `<div class="field"><label>Ekstre Stopajı (opsiyonel)</label><input type="text" inputmode="decimal" id="fs_actual" class="num-input" placeholder="Otomatik"></div>` +
-      `<div class="field"><label>Aktarılacak Nakit Hesabı</label><select id="fs_to">${fundingOptionsHtml('')}</select></div>` +
+      fundStopajFields('fs') +
+      `<div class="field"><label>Aktarılacak Nakit Hesabı</label><select id="fs_to">${fundingOptionsHtml('').replace('— Açılış Kaydı / Nakitten Düşme —', '— Nakit hesabına işleme —')}</select></div>` +
       `<div class="field"><label>Tarih</label><input type="date" id="fs_date" value="${todayStr()}"></div>` +
       `<div id="fs_preview" class="field-hint"></div>` +
+      `<div id="fs_settle_box">${renderStopajSettleChoices('fs', ledger, S.addPersonId)}</div>` +
       `<div class="sheet-actions"><button type="button" class="btn-primary gold" id="fs_save" style="margin-top:0;">Satışı Kaydet</button></div>`
   );
+  $('#fs_person').addEventListener('change', () => {
+    $('#fs_settle_box').innerHTML = renderStopajSettleChoices('fs', ledger, $('#fs_person').value);
+  });
 
   const upd = () => {
     const pv = previewFundSale(S, $('#fs_person').value, $('#fs_name').value.trim(), parseMoneyInput($('#fs_qty').value), parseMoneyInput($('#fs_price').value));
-    $('#fs_preview').innerHTML = pv.ok ? `Maliyet ${fmtTry(pv.costBasis)} · Stopaj ${fmtTry(pv.stopaj)} · Nakde geçen <strong>${fmtTry(pv.netProceeds)}</strong>` : '';
+    if (!pv.ok) { $('#fs_preview').innerHTML = ''; return; }
+    const pName = id => S.people.find(p => p.id === id)?.name || id;
+    const delta = pv.taxOffsetDelta || 0;
+    const claimStr = (pv.stopajClaims || []).map(c => `${esc(pName(c.toPersonId))} ${fmtTry(c.amount)} alacaklı (${esc(pName(c.fromPersonId))})`).join(', ');
+    const deltaText = Math.abs(delta) >= 0.01
+      ? ` · Mahsup Farkı: <strong class="num">${delta > 0 ? '+' : '−'}${fmtTry(Math.abs(delta))}</strong>${claimStr ? ` (${claimStr})` : ''}`
+      : '';
+    $('#fs_preview').innerHTML = `Ekonomik Maliyet: ${fmtTry(pv.costBasis)} · Ekonomik Stopaj: ${fmtTry(pv.stopaj)} · <strong>Ortak Banka FIFO Stopajı: ${fmtTry(pv.bankEstimatedStopaj)}</strong>${deltaText}<br>Brüt satış ${fmtTry(pv.proceeds)} · Banka tahmini net giriş ${fmtTry(pv.bankNetProceeds)}`;
   };
   ['#fs_person', '#fs_name', '#fs_qty', '#fs_price'].forEach(s => $(s).addEventListener('input', upd));
 
@@ -1801,32 +2508,23 @@ function openFundSaleSheet() {
     const fundName = $('#fs_name').value.trim();
     const qty = parseMoneyInput($('#fs_qty').value);
     const price = parseMoneyInput($('#fs_price').value);
-    const actualRaw = $('#fs_actual').value.trim();
-    const actualStopaj = actualRaw ? parseMoneyInput(actualRaw) : null;
     const toTypeId = $('#fs_to').value || null;
     const saleDate = $('#fs_date').value || todayStr();
     const pv = previewFundSale(S, personId, fundName, qty, price);
     if (!pv.ok) return toast('Geçerli adet ve fiyat gir');
 
-    const finalStopaj = actualStopaj != null && Number.isFinite(actualStopaj) ? round2(actualStopaj) : pv.stopaj;
-    const netProceeds = round2(pv.proceeds - finalStopaj);
+    let tax;
+    try { tax = readFundStopaj('fs', pv.proceeds, personId, toTypeId); }
+    catch(error) { return toast(error.message); }
 
     runAtomic($('#fs_save'), draft => {
-      const sid = newId('fs');
-      let linkedTransferId = null;
-      if (toTypeId && netProceeds > 0) {
-        linkedTransferId = newId('tr');
-        draft.transfers.push({
-          id: linkedTransferId, direction: 'to_cash', personId, fromTypeId: null, toTypeId,
-          amount: netProceeds, date: saleDate, label: `Fon Satışı · ${fundName}`, sub: `${fmtNum(qty, 4)} adet`, linkedId: sid, createdAt: new Date().toISOString()
-        });
-      }
-      draft.fund_sales.push({
-        id: sid, personId, fundName, quantity: round4(qty), salePrice: price, saleDate, toTypeId, linkedTransferId,
-        costBasis: pv.costBasis, proceeds: pv.proceeds, grossProfit: pv.grossProfit, stopaj: finalStopaj,
-        actualStopaj: actualStopaj != null && Number.isFinite(actualStopaj) ? round2(actualStopaj) : null,
-        netProfit: round2(pv.grossProfit - finalStopaj), lotBreakdown: pv.lotBreakdown, createdAt: new Date().toISOString()
-      });
+      const sale = {
+        id: newId('fs'), personId, fundName, quantity: round4(qty), salePrice: price, saleDate, toTypeId,
+        ...tax, createdAt: new Date().toISOString()
+      };
+      draft.fund_sales.push(sale);
+      syncFundSaleCash(draft, sale, pv.proceeds);
+      appendCheckedStopajSettlements(draft, 'fs', personId, toTypeId, saleDate);
     }, 'Fon satışı', () => {
       closeSheet();
       renderView(S.view);
@@ -1841,21 +2539,27 @@ function openFundSaleDetailSheet(id) {
   openSheet(
     `<div class="sheet-title">Fon Satışı · ${esc(s.fundName)}</div>` +
       `<div class="cat-row"><div class="cat-name">${fmtNum(s.quantity, 4)} adet @ ${fmtTry(s.salePrice)}</div><div>${dayLabel(s.saleDate)}</div></div>` +
-      `<div class="cat-row"><div class="cat-name">Tahmini Stopaj</div><div class="num">${fmtTry(s.estimatedStopaj)}</div></div>` +
-      `<div class="field"><label>Ekstre Stopajı (₺)</label><input type="text" inputmode="decimal" id="fsd_stopaj" class="num-input" value="${s.hasActualStopaj ? s.stopaj : ''}" placeholder="${s.estimatedStopaj}"></div>` +
+      `<div class="cat-row"><div class="cat-name">Brüt satış</div><div class="num">${fmtTry(s.proceeds)}</div></div>` +
+      `<div class="cat-row"><div class="cat-name">Ekonomik Stopaj (Kişisel FIFO)</div><div class="num">${fmtTry(s.estimatedStopaj)}</div></div>` +
+      `<div class="cat-row"><div class="cat-name">Ortak Banka FIFO Stopajı</div><div class="num">${fmtTry(s.bankEstimatedStopaj)}</div></div>` +
+      (Math.abs(s.taxOffsetDelta || 0) >= 0.01 ? `<div class="cat-row"><div class="cat-name">Stopaj Mahsup Farkı</div><div class="num">${s.taxOffsetDelta > 0 ? '+' : '−'}${fmtTry(Math.abs(s.taxOffsetDelta))}</div></div>` : '') +
+      `<div class="cat-row"><div class="cat-name">Bankadan net giriş</div><div class="num">${s.hasActualStopaj ? fmtTry(s.netProceeds) : 'Stopaj bekleniyor'}</div></div>` +
+      `<div class="field"><label for="fsd_to">Satışın nakit hesabı</label><select id="fsd_to">${fundingOptionsHtml(s.toTypeId).replace('— Açılış Kaydı / Nakitten Düşme —', '— Nakit hesabına işleme —')}</select></div>` +
+      (s.hasActualStopaj ? `<div class="cat-row"><div class="cat-name">Satış sahibinin net sonucu</div><div class="num">${fmtTry(s.netProfit)}</div></div>` : '') +
+      fundStopajFields('fsd', s) +
       `<div class="sheet-actions"><button type="button" class="btn-danger" id="fsd_del">Geri Al</button><button type="button" class="btn-primary gold" id="fsd_save" style="margin-top:0;">Güncelle</button></div>`
   );
   $('#fsd_save').addEventListener('click', () => {
-    const rawVal = $('#fsd_stopaj').value.trim();
-    const parsed = rawVal ? parseMoneyInput(rawVal) : null;
+    const toTypeId = $('#fsd_to').value || null;
+    let tax;
+    try { tax = readFundStopaj('fsd', s.proceeds, s.personId, toTypeId); }
+    catch(error) { return toast(error.message); }
     runAtomic($('#fsd_save'), draft => {
       const item = draft.fund_sales.find(x => x.id === id);
       if (item) {
-        item.actualStopaj = parsed != null && Number.isFinite(parsed) ? round2(parsed) : null;
-        if (item.linkedTransferId) {
-          const tr = draft.transfers.find(t => t.id === item.linkedTransferId);
-          if (tr) tr.amount = round2(s.proceeds - (item.actualStopaj != null ? item.actualStopaj : s.estimatedStopaj));
-        }
+        if (tax.actualStopaj === null && item.confirmStopaj !== true) throw new Error('Eski satışın nakit kaydını korumak için gerçek stopajı gir.');
+        Object.assign(item, tax, {toTypeId});
+        syncFundSaleCash(draft, item, s.proceeds);
       }
     }, 'Stopaj güncellendi', () => {
       closeSheet();
@@ -1866,7 +2570,7 @@ function openFundSaleDetailSheet(id) {
   $('#fsd_del').addEventListener('click', () => {
     runAtomic($('#fsd_del'), draft => {
       draft.fund_sales = draft.fund_sales.filter(x => x.id !== id);
-      if (s.linkedTransferId) draft.transfers = draft.transfers.filter(t => t.id !== s.linkedTransferId);
+      draft.transfers = draft.transfers.filter(t => t.id !== s.linkedTransferId && t.id !== s.stopajShareTransferId);
     }, 'Fon satışı geri alındı', () => {
       closeSheet();
       renderView(S.view);
@@ -1895,7 +2599,7 @@ function openFundPricesSheet() {
       const nowIso = new Date().toISOString();
       for (const u of updates) {
         const ex = draft.fund_prices.find(p => fundKey(p.fundName) === fundKey(u.fundName));
-        if (ex) { ex.previousPrice = Number(ex.price); ex.previousPriceAt = nowIso; ex.price = u.price; ex.updatedAt = nowIso; }
+        if (ex) { applyPriceBaselineUpdate(ex, u.price, nowIso); }
         else draft.fund_prices.push({ id: newId('fp'), fundName: u.fundName, price: u.price, updatedAt: nowIso, createdAt: nowIso });
       }
     }, 'Fon fiyatları güncellendi', () => {
@@ -1955,10 +2659,17 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function openSettingsSheet() {
+async function openSettingsSheet() {
   const ghCfg = getGithubConfig();
   const hasPin = Boolean(localStorage.getItem(PIN_HASH_KEY));
   const curTheme = localStorage.getItem(THEME_KEY) || 'auto';
+  const isNative = Boolean(window.KFTNative?.isNativeIOS);
+  let bioEnabled = false;
+  if (isNative && window.KFTNative.getBiometricEnabled) {
+    try {
+      bioEnabled = Boolean(await window.KFTNative.getBiometricEnabled());
+    } catch {}
+  }
 
   const entityRow = (col, item) =>
     `<div class="cat-row"><div class="cat-name${item.archived ? ' archived' : ''}">${esc(item.name)}</div>` +
@@ -1975,19 +2686,34 @@ function openSettingsSheet() {
       `<div class="surface-card" style="padding:6px 12px;">${S.people.map(p => entityRow('people', p)).join('')}<div class="add-row"><input type="text" id="st_new_p" placeholder="Yeni kişi"><button type="button" id="st_add_p">Ekle</button></div></div>` +
       `<div class="field"><label>Gider Kategorileri</label></div>` +
       `<div class="surface-card" style="padding:6px 12px;">${S.expenseCategories.map(c => entityRow('expense_categories', c)).join('')}<div class="add-row"><input type="text" id="st_new_c" placeholder="Yeni kategori"><button type="button" id="st_add_c">Ekle</button></div></div>` +
-      `<div class="field"><label>USD/TRY Kuru & PIN Kilidi</label></div>` +
+      `<div class="field"><label>USD/TRY Kuru & Güvenlik</label></div>` +
       `<div class="surface-card">` +
+      (isNative
+        ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--hairline);">` +
+          `<div><div style="font-size:13.5px;font-weight:700;">Face ID / Touch ID Kilidi</div><div class="pot-sub">Uygulama açılışında ve arka plandan dönüşte kilitler</div></div>` +
+          `<button type="button" class="chip${bioEnabled ? ' active' : ''}" id="st_bio_toggle">${bioEnabled ? 'Açık ✓' : 'Kapalı'}</button></div>`
+        : '') +
       `<div style="display:flex;gap:8px;"><input type="text" inputmode="decimal" id="st_usd" value="${S.usdTry}" class="num-input" style="flex:1;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);padding:6px 10px;"><button type="button" class="btn-ghost" id="st_save_usd" style="min-height:40px;">Kur Kaydet</button></div>` +
       `<div style="display:flex;gap:8px;margin-top:8px;"><input type="password" inputmode="numeric" maxlength="4" id="st_pin" placeholder="${hasPin ? 'Yeni PIN' : '4 haneli PIN'}" style="flex:1;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);padding:6px 10px;"><button type="button" class="btn-ghost" id="st_save_pin" style="min-height:40px;">PIN</button>${hasPin ? '<button type="button" class="btn-danger" id="st_clear_pin" style="min-height:40px;">Kaldır</button>' : ''}</div>` +
       `</div>` +
-      `<div class="field"><label>Yedekleme (JSON)</label></div>` +
-      `<div style="display:flex;gap:8px;"><button type="button" class="btn-ghost" id="st_exp_json" style="flex:1;">Yedek İndir</button><label class="btn-ghost" style="flex:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">Geri Yükle<input type="file" id="st_imp_json" accept=".json" style="display:none;"></label></div>` +
-      `<div class="field"><label>GitHub Senkronizasyonu</label></div>` +
+      `<div class="field"><label>Yedekleme & Sıfırlama</label></div>` +
+      `<div style="display:flex;gap:8px;flex-wrap:wrap;">` +
+      `<button type="button" class="btn-ghost" id="st_exp_json" style="flex:1;">Yedek İndir</button>` +
+      `<label class="btn-ghost" style="flex:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">Geri Yükle<input type="file" id="st_imp_json" accept=".json" style="display:none;"></label>` +
+      `</div>` +
+      `<button type="button" class="btn-danger" id="st_reset_local" style="width:100%;margin-top:8px;">Yerel Verileri Sıfırla (Sıfırdan Başla)</button>` +
+      `<div class="field"><label>GitHub Senkronizasyonu ${isNative ? '<span class="badge pos">Apple Keychain ile Şifreli</span>' : ''}</label></div>` +
       `<div class="surface-card">` +
       (ghCfg
-        ? `<div class="field-hint" style="margin-bottom:8px;">Bağlı: <strong>${esc(ghCfg.owner)}/${esc(ghCfg.repo)}</strong></div><button type="button" class="btn-danger" id="gh_disc" style="width:100%;">Bağlantıyı Kaldır</button>`
-        : `<input type="text" id="gh_repo" placeholder="kullanici/repo" style="width:100%;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);padding:6px 10px;margin-bottom:8px;">` +
-          `<input type="password" id="gh_token" placeholder="Fine-Grained PAT" style="width:100%;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);padding:6px 10px;">` +
+        ? `<div class="field-hint" style="margin-bottom:8px;">Bağlı: <strong>${esc(ghCfg.owner)}/${esc(ghCfg.repo)}</strong> · Mod: <strong>${isReadOnlyMode() ? "Salt Okunur Test (GitHub'a yazmaz)" : 'Tam Senkron (Yazma Açık)'}</strong></div>` +
+          `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">` +
+          `<button type="button" class="btn-ghost" id="gh_pull_fresh" style="flex:1;min-height:40px;font-size:12.5px;">↻ GitHub'dan Taze Kopya Çek</button>` +
+          `<button type="button" class="btn-ghost" id="gh_toggle_ro" style="flex:1;min-height:40px;font-size:12.5px;">${isReadOnlyMode() ? 'Yazma Moduna Geç' : 'Salt Okunur Moda Al'}</button>` +
+          `</div>` +
+          `<button type="button" class="btn-danger" id="gh_disc" style="width:100%;">Bağlantıyı Kaldır</button>`
+        : `<input type="text" id="gh_repo" value="kcaygin/finans-data" placeholder="kullanici/repo" style="width:100%;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);padding:6px 10px;margin-bottom:8px;">` +
+          `<input type="password" id="gh_token" placeholder="Personal Access Token (yalnız okuma yetkisi de yeter)" style="width:100%;min-height:40px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);color:var(--ink);padding:6px 10px;margin-bottom:8px;">` +
+          `<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="gh_ro_chk"${isReadOnlyMode() ? ' checked' : ''}> Salt Okunur Test Modu (GitHub'a yazmadan yalnızca veriyi çek)</label>` +
           `<button type="button" class="btn-primary" id="gh_conn">Bağlan</button>`) +
       `</div>` +
       `<div style="display:flex;gap:10px;justify-content:center;margin-top:16px;font-size:12px;">` +
@@ -2073,13 +2799,21 @@ function openSettingsSheet() {
     openSettingsSheet();
   });
 
-  $('#st_exp_json').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(S.store.exportSnapshot(), null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `kelo-finans-yedek-${todayStr()}.json`;
-    a.click();
-    toast('Yedek indirildi');
+  $('#st_bio_toggle')?.addEventListener('click', async () => {
+    try {
+      const next = !bioEnabled;
+      await window.KFTNative.setBiometricEnabled(next);
+      haptic('success');
+      toast(next ? 'Face ID / Touch ID kilidi açıldı' : 'Face ID / Touch ID kilidi kapatıldı');
+      openSettingsSheet();
+    } catch {
+      toast('Biyometrik ayar değiştirilemedi');
+    }
+  });
+
+  $('#st_exp_json').addEventListener('click', async () => {
+    await downloadOrShareFile(`kelo-finans-yedek-${todayStr()}.json`, JSON.stringify(S.store.exportSnapshot(), null, 2), 'application/json');
+    toast('Yedek hazır ✓');
   });
 
   $('#st_imp_json').addEventListener('change', async ev => {
@@ -2096,6 +2830,44 @@ function openSettingsSheet() {
     }
   });
 
+  $('#st_reset_local').addEventListener('click', () => {
+    const btn = $('#st_reset_local');
+    if (btn.dataset.confirm !== '1') {
+      btn.dataset.confirm = '1';
+      btn.textContent = "Emin misin? Yalnız yerel temizlenir (GitHub'a dokunulmaz) — Tekrar dokun";
+      return;
+    }
+    try {
+      Object.keys(localStorage)
+        .filter(k => k.startsWith('kft_'))
+        .forEach(k => localStorage.removeItem(k));
+    } catch {}
+    closeSheet();
+    toast('Tüm yerel veriler sıfırlandı, yenileniyor…');
+    setTimeout(() => location.reload(), 400);
+  });
+
+  $('#gh_pull_fresh')?.addEventListener('click', async () => {
+    toast("GitHub'dan çekiliyor…");
+    try {
+      await S.store.pullFreshReadOnly();
+      loadStateFromStore();
+      closeSheet();
+      renderAllChrome();
+      renderView(S.view);
+      toast("GitHub'dan taze veri çekildi ✓");
+    } catch (e) {
+      toast(e?.message || 'Çekilemedi');
+    }
+  });
+
+  $('#gh_toggle_ro')?.addEventListener('click', () => {
+    setReadOnlyMode(!isReadOnlyMode());
+    closeSheet();
+    toast(isReadOnlyMode() ? 'Salt okunur mod açılıyor…' : 'Yazma modu açılıyor…');
+    setTimeout(() => location.reload(), 400);
+  });
+
   $('#gh_disc')?.addEventListener('click', () => {
     clearGithubConfig();
     closeSheet();
@@ -2105,10 +2877,12 @@ function openSettingsSheet() {
   $('#gh_conn')?.addEventListener('click', async () => {
     const parts = $('#gh_repo').value.trim().split('/').map(s => s.trim()).filter(Boolean);
     const token = $('#gh_token').value.trim();
+    const readOnly = Boolean($('#gh_ro_chk')?.checked);
     if (parts.length !== 2 || !token) return toast('Repo ve token gir');
     const cfg = { owner: parts[0], repo: parts[1], token, path: 'data.json' };
-    const res = await new GithubApi(cfg).testConnection();
+    const res = await new GithubApi(cfg, { readOnly }).testConnection();
     if (!res.ok) return toast(res.error);
+    setReadOnlyMode(readOnly);
     setGithubConfig(cfg);
     closeSheet();
     setTimeout(() => location.reload(), 400);
@@ -2118,8 +2892,8 @@ function openSettingsSheet() {
 // ---------- STATİK EVENT BAĞLANTILARI ----------
 function bindStatic() {
   $$('.dock-tab').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
-  $('#dockFabBtn').addEventListener('click', () => openQuickEntrySheet('gider'));
-  $('#quickAddSideBtn').addEventListener('click', () => openQuickEntrySheet('gider'));
+  $('#dockFabBtn').addEventListener('click', () => requirePersonForAction(() => openQuickEntrySheet('gider')));
+  $('#quickAddSideBtn').addEventListener('click', () => requirePersonForAction(() => openQuickEntrySheet('gider')));
 
   $('#personSwitcherTop').addEventListener('click', openPersonSwitcherSheet);
   $('#personSwitcherSide').addEventListener('click', openPersonSwitcherSheet);
@@ -2143,7 +2917,7 @@ function bindStatic() {
   $('#kpiCashBtn').addEventListener('click', () => openDrilldownSheet('cash'));
   $('#kpiPortfolioBtn').addEventListener('click', () => openDrilldownSheet('portfolio'));
   $('#kpiMonthBtn').addEventListener('click', () => openDrilldownSheet('month'));
-  $$('.ribbon-btn[data-qa]').forEach(b => b.addEventListener('click', () => openQuickEntrySheet(b.dataset.qa)));
+  $$('.ribbon-btn[data-qa]').forEach(b => b.addEventListener('click', () => requirePersonForAction(() => openQuickEntrySheet(b.dataset.qa))));
   $('#qaBuyAssetBtn').addEventListener('click', openBuyAssetSelectorSheet);
   $('#addAccountBtn').addEventListener('click', () => openIncomeTypeSheet(null));
   $('#addDebtBtn').addEventListener('click', () => openDebtSheet(null));
@@ -2171,13 +2945,10 @@ function bindStatic() {
     })
   );
   $('#importCsvBtn').addEventListener('click', openCsvReconcileSheet);
-  $('#exportCsvBtn').addEventListener('click', () => {
+  $('#exportCsvBtn').addEventListener('click', async () => {
     const csv = buildTransactionsCsv(getFilteredRecords());
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    a.download = `kelo-finans-${todayStr()}.csv`;
-    a.click();
-    toast('CSV indirildi');
+    await downloadOrShareFile(`kelo-finans-${todayStr()}.csv`, csv, 'text/csv;charset=utf-8');
+    toast('CSV hazır ✓');
   });
 
   // İçgörü
@@ -2231,9 +3002,10 @@ async function boot() {
   ['#privacyBtnTop', '#privacyBtnSide'].forEach(sel => $(sel)?.classList.toggle('active', S.privacy));
 
   await checkPinLock();
+  await hydrateNativeSecrets();
 
   const ghCfg = getGithubConfig();
-  const gh = ghCfg ? new GithubApi(ghCfg) : null;
+  const gh = ghCfg ? new GithubApi(ghCfg, { readOnly: isReadOnlyMode() }) : null;
   S.store = new StoreLayer(gh);
   S.store.onStatusChange(updateSyncIndicators);
 
