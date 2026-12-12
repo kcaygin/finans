@@ -47,7 +47,7 @@ import {
   StoreLayer,
   buildTransactionsCsv,
   parseBankCsvAndMatch
-} from './store.js?v=42';
+} from './store.js?v=53';
 
 import { monthlyTrendSvg } from './charts.js';
 
@@ -373,6 +373,22 @@ function loadStateFromStore() {
 }
 
 async function seedIfNeeded() {
+  if (!S.store.gh && S.incomeEntries.length === 0 && S.fundLots.length === 0 && S.savingsHoldings.length === 0 && !localStorage.getItem('kft_seed_loaded_v1')) {
+    try {
+      const res = await fetch('./seed-data.json');
+      if (res.ok) {
+        const seed = await res.json();
+        await S.store.transaction(draft => {
+          for (const col of COLLECTIONS) {
+            if (Array.isArray(seed[col])) draft[col] = seed[col];
+          }
+        }, 'Yerel önizleme verileri yüklendi');
+        localStorage.setItem('kft_seed_loaded_v1', '1');
+        loadStateFromStore();
+        return;
+      }
+    } catch {}
+  }
   if (S.people.length > 0 && S.incomeTypes.length > 0 && S.expenseCategories.length > 0) return;
   await S.store.transaction(draft => {
     if (draft.people.length === 0) {
@@ -2151,57 +2167,7 @@ function openPricesSheet() {
       `<div class="sheet-actions"><button type="button" class="btn-primary gold" id="savePricesBtn" style="margin-top:0;">Tümünü Kaydet</button></div>`
   );
 
-  const applyPricesData = (data) => {
-    const { matches, skippedWarnings, analysis } = matchFetchedPrices(groups, data, { includeCoins: $('#includeCoinsChk').checked });
-    const fundRes = matchFetchedFundPrices(fundNames, data);
-    let filled = 0;
-    $$('#sheetContent .price-input').forEach(inp => {
-      const m = matches.find(x => materialPriceKey(x.material, x.bank) === materialPriceKey(inp.dataset.material, inp.dataset.bank));
-      if (m) { inp.value = m.price; inp.style.borderColor = 'var(--gold)'; filled++; }
-    });
-    $$('#sheetContent .fund-price-input').forEach(inp => {
-      const fm = fundRes.matches.find(x => fundKey(x.fundName) === fundKey(inp.dataset.fund));
-      if (fm) { inp.value = fm.price; inp.style.borderColor = 'var(--gold)'; filled++; }
-    });
-    $('#fetchPricesStatus').innerHTML = `${filled} fiyat dolduruldu (${formatDateTime(analysis?.updatedAt || fundRes.updatedAt)}).` +
-      (skippedWarnings.length ? `<div class="badge warn" style="margin-top:6px;display:block;white-space:normal;">Makas Koruması: ${skippedWarnings.map(w => `${esc(w.sourceLabel)} (%${w.spreadPct} makas)`).join(', ')} atlandı.</div>` : '');
-  };
-
-  $('#fetchPricesBtn').addEventListener('click', async () => {
-    const st = $('#fetchPricesStatus');
-    try {
-      let data = null;
-      if (S.store.gh) {
-        try { data = await S.store.gh.fetchRepoJson('prices.json'); } catch {}
-      }
-      if (!data) {
-        const res = await fetch(`../prices.json?t=${Date.now()}`, { cache: 'no-store' });
-        data = await res.json();
-      }
-      applyPricesData(data);
-    } catch {
-      st.textContent = 'prices.json okunamadı.';
-    }
-  });
-
-  if (canTriggerGh) {
-    $('#triggerGhPricesBtn').addEventListener('click', async () => {
-      const btn = $('#triggerGhPricesBtn');
-      const st = $('#fetchPricesStatus');
-      btn.disabled = true;
-      try {
-        const data = await S.store.gh.triggerPriceUpdateAndFetch(msg => { st.textContent = msg; });
-        applyPricesData(data);
-        toast('Canlı kurlar & EP1 güncellendi ✓');
-      } catch (err) {
-        st.textContent = err?.message || 'Canlı güncelleme başarısız.';
-      } finally {
-        btn.disabled = false;
-      }
-    });
-  }
-
-  $('#savePricesBtn').addEventListener('click', () => {
+  const persistPriceInputs = (btn, doneMsg) => {
     const metalUpdates = [];
     $$('#sheetContent .price-input').forEach(inp => {
       const p = parseMoneyInput(inp.value);
@@ -2214,7 +2180,7 @@ function openPricesSheet() {
     });
     const totalCount = metalUpdates.length + fundUpdates.length;
     if (totalCount === 0) return toast('Geçerli fiyat gir');
-    runAtomic($('#savePricesBtn'), draft => {
+    runAtomic(btn, draft => {
       const nowIso = new Date().toISOString();
       for (const u of metalUpdates) {
         const key = materialPriceKey(u.material, u.bank);
@@ -2237,8 +2203,84 @@ function openPricesSheet() {
     }, 'Fiyatlar güncellendi', () => {
       closeSheet();
       renderView(S.view);
-      toast(`${totalCount} fiyat kaydedildi ✓`);
+      toast(doneMsg || `${totalCount} fiyat kaydedildi ✓`);
     });
+  };
+
+  const applyPricesData = (data, { showQuickSave = true } = {}) => {
+    const { matches, skippedWarnings, analysis } = matchFetchedPrices(groups, data, { includeCoins: $('#includeCoinsChk').checked });
+    const fundRes = matchFetchedFundPrices(fundNames, data);
+    let filled = 0;
+    $$('#sheetContent .price-input').forEach(inp => {
+      const m = matches.find(x => materialPriceKey(x.material, x.bank) === materialPriceKey(inp.dataset.material, inp.dataset.bank));
+      if (m) { inp.value = m.price; inp.style.borderColor = 'var(--gold)'; filled++; }
+    });
+    $$('#sheetContent .fund-price-input').forEach(inp => {
+      const fm = fundRes.matches.find(x => fundKey(x.fundName) === fundKey(inp.dataset.fund));
+      if (fm) { inp.value = fm.price; inp.style.borderColor = 'var(--gold)'; filled++; }
+    });
+    $('#fetchPricesStatus').innerHTML = `${filled} fiyat dolduruldu (${formatDateTime(analysis?.updatedAt || fundRes.updatedAt)}).` +
+      (showQuickSave && filled > 0 ? ` <button type="button" class="mini-btn" id="quickSavePricesBtn" style="margin-left:6px;background:var(--gold);color:#111;border:none;font-weight:700;">✓ Kaydet &amp; Uygula</button>` : '') +
+      (skippedWarnings.length ? `<div class="badge warn" style="margin-top:6px;display:block;white-space:normal;">Makas Koruması: ${skippedWarnings.map(w => `${esc(w.sourceLabel)} (%${w.spreadPct} makas)`).join(', ')} atlandı.</div>` : '');
+    $('#quickSavePricesBtn')?.addEventListener('click', () => persistPriceInputs($('#quickSavePricesBtn')));
+    return filled;
+  };
+
+  $('#fetchPricesBtn').addEventListener('click', async () => {
+    const btn = $('#fetchPricesBtn');
+    const st = $('#fetchPricesStatus');
+    btn.disabled = true;
+    st.textContent = 'Güncel fiyatlar çekiliyor…';
+    try {
+      let data = null;
+      if (S.store.gh) {
+        try { data = await S.store.gh.fetchRepoJson('prices.json', 'kcaygin', 'finans'); } catch {}
+      }
+      if (!data) {
+        try {
+          const apiRes = await fetch(`https://api.github.com/repos/kcaygin/finans/contents/prices.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (apiRes.ok) {
+            const apiJson = await apiRes.json();
+            if (apiJson?.content) data = JSON.parse(decodeURIComponent(escape(atob(apiJson.content.replace(/\s+/g, '')))));
+          }
+        } catch {}
+      }
+      if (!data) {
+        let res = await fetch(`./prices.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) res = await fetch(`../prices.json?t=${Date.now()}`, { cache: 'no-store' });
+        data = await res.json();
+      }
+      applyPricesData(data);
+    } catch {
+      st.textContent = 'prices.json okunamadı.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  if (canTriggerGh) {
+    $('#triggerGhPricesBtn').addEventListener('click', async () => {
+      const btn = $('#triggerGhPricesBtn');
+      const st = $('#fetchPricesStatus');
+      btn.disabled = true;
+      try {
+        const data = await S.store.gh.triggerPriceUpdateAndFetch(msg => { st.textContent = msg; }, 'kcaygin', 'finans');
+        const filled = applyPricesData(data, { showQuickSave: false });
+        if (filled > 0) {
+          persistPriceInputs(btn, 'Canlı kurlar & EP1 güncellendi ve kaydedildi ✓');
+        } else {
+          toast('Canlı kurlar çekildi (değişiklik yok)');
+        }
+      } catch (err) {
+        st.textContent = err?.message || 'Canlı güncelleme başarısız.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  $('#savePricesBtn').addEventListener('click', () => {
+    persistPriceInputs($('#savePricesBtn'));
   });
 }
 

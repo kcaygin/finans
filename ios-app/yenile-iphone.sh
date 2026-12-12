@@ -4,6 +4,13 @@ set -euo pipefail
 IOS_DIR="$(cd "$(dirname "$0")" && pwd)"
 DERIVED_DATA="/tmp/kelofinans-build"
 DEVICES_JSON="/tmp/kft-devices.json"
+STAMP_FILE="$HOME/Library/Logs/kelofinans-last-refresh.txt"
+AUTO_MODE="${1:-}"
+TODAY="$(date +%Y-%m-%d)"
+
+if [ "$AUTO_MODE" = "--auto" ] && [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null || true)" = "$TODAY" ]; then
+  exit 0
+fi
 
 if [ ! -d "/Applications/Xcode.app" ]; then
   echo "Hata: /Applications/Xcode.app bulunamadı. Önce Mac App Store'dan Xcode'u kurun."
@@ -12,10 +19,7 @@ fi
 
 export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 
-echo "1/4 Web paketi güncelleniyor..."
-"$IOS_DIR/sync-web.sh"
-
-echo "2/4 Bağlı iPhone/iPad aranıyor..."
+echo "1/4 Bağlı iPhone/iPad aranıyor..."
 xcrun devicectl list devices --json-output "$DEVICES_JSON" >/dev/null 2>&1 || true
 
 DEVICE_ID="$(node -e '
@@ -26,18 +30,24 @@ DEVICE_ID="$(node -e '
     const ios = list.find(d => {
       const p = (d.hardwareProperties && d.hardwareProperties.platform) || "";
       const state = (d.connectionProperties && d.connectionProperties.tunnelState) || "";
-      return /iOS/i.test(p) && state !== "unavailable";
-    }) || list.find(d => /iOS/i.test((d.hardwareProperties && d.hardwareProperties.platform) || ""));
+      return /iOS/i.test(p) && state && state !== "unavailable";
+    });
     if (ios && ios.identifier) console.log(ios.identifier);
   } catch {}
 ' "$DEVICES_JSON")"
 
 if [ -z "$DEVICE_ID" ]; then
-  echo "Hata: Bağlı bir iPhone veya iPad bulunamadı. Kabloyla bağlayıp 'Bu Bilgisayara Güven' onayını verin."
+  if [ "$AUTO_MODE" = "--auto" ]; then
+    exit 0
+  fi
+  echo "Hata: Bağlı ve erişilebilir bir iPhone/iPad bulunamadı. Kabloyla bağlayın veya aynı Wi-Fi'da ekranı açın."
   exit 1
 fi
 
-echo "Bulunan cihaz ID: $DEVICE_ID"
+echo "Bulunan cihaz ID: $DEVICE_ID ($TODAY)"
+
+echo "2/4 Web paketi güncelleniyor..."
+"$IOS_DIR/sync-web.sh"
 
 echo "3/4 Uygulama derleniyor ve imzalanıyor..."
 xcodebuild \
@@ -58,4 +68,6 @@ fi
 echo "4/4 iPhone'a yükleniyor..."
 xcrun devicectl device install app --device "$DEVICE_ID" "$APP_PATH"
 
-echo "Tamamlandı! KeloFinans başarıyla iPhone'a yüklendi ve imza süresi 7 güne yenilendi."
+mkdir -p "$HOME/Library/Logs"
+echo "$TODAY" > "$STAMP_FILE"
+echo "Tamamlandı! ($TODAY) KeloFinans iPhone'a yüklendi ve 7 günlük imza yenilendi."

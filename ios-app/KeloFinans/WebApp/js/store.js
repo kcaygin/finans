@@ -209,20 +209,20 @@ export class GithubApi {
     return { ok: true };
   }
 
-  async fetchRepoJson(filePath = 'prices.json') {
-    const url = `https://api.github.com/repos/${encodeURIComponent(this.cfg.owner)}/${encodeURIComponent(this.cfg.repo)}/contents/${encodeURIComponent(filePath)}?t=${Date.now()}`;
+  async fetchRepoJson(filePath = 'prices.json', owner = this.cfg.owner, repo = this.cfg.repo) {
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeURIComponent(filePath)}?t=${Date.now()}`;
     const res = await fetch(url, { headers: this._headers(), cache: 'no-store' });
-    if (!res.ok) throw new Error(`GitHub ${filePath} okunamadı (${res.status})`);
+    if (!res.ok) throw new Error(`GitHub ${owner}/${repo}/${filePath} okunamadı (${res.status})`);
     const json = await res.json();
     if (!json.content) throw new Error(`${filePath} boş`);
     return JSON.parse(b64ToUtf8(json.content));
   }
 
-  async triggerPriceUpdateAndFetch(onStatus) {
+  async triggerPriceUpdateAndFetch(onStatus, appOwner = 'kcaygin', appRepo = 'finans') {
     if (this.readOnly) {
       throw new Error("Salt okunur test modunda GitHub iş akışı tetiklenemez");
     }
-    const base = `https://api.github.com/repos/${encodeURIComponent(this.cfg.owner)}/${encodeURIComponent(this.cfg.repo)}/actions/workflows/update-prices.yml`;
+    const base = `https://api.github.com/repos/${encodeURIComponent(appOwner)}/${encodeURIComponent(appRepo)}/actions/workflows/update-prices.yml`;
     const startedAt = Date.now() - 5000;
     if (onStatus) onStatus('GitHub Actions fiyat çekimi başlatılıyor…');
     const dispatchRes = await fetch(`${base}/dispatches`, {
@@ -231,7 +231,7 @@ export class GithubApi {
       body: JSON.stringify({ ref: 'main' })
     });
     if (!dispatchRes.ok) {
-      throw new Error(`İş akışı tetiklenemedi (HTTP ${dispatchRes.status} — token Actions/workflow yetkisi istiyor olabilir)`);
+      throw new Error(`İş akışı tetiklenemedi (HTTP ${dispatchRes.status} — token kcaygin/finans Actions yetkisi istiyor olabilir)`);
     }
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 3000));
@@ -246,7 +246,7 @@ export class GithubApi {
         if (latest.conclusion !== 'success') {
           throw new Error(`Fiyat çekme iş akışı başarısız oldu (${latest.conclusion})`);
         }
-        return await this.fetchRepoJson('prices.json');
+        return await this.fetchRepoJson('prices.json', appOwner, appRepo);
       }
     }
     throw new Error('Zaman aşımı — birkaç saniye sonra "↻ Kurları Çek" ile tekrar dene');

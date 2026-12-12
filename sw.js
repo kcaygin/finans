@@ -1,13 +1,13 @@
-const CACHE_NAME = 'kft-gemini-v52';
+const CACHE_NAME = 'kft-gemini-v53';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
   './css/app.css?v=40',
   './js/finance.js?v=51',
-  './js/store.js?v=48',
+  './js/store.js?v=53',
   './js/charts.js',
-  './js/app.js?v=52',
+  './js/app.js?v=53',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/hero-mesh.jpg',
@@ -42,6 +42,21 @@ self.addEventListener('fetch', event => {
   }
 
   if (url.origin === self.location.origin) {
+    const isHtml = event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/');
+    if (isHtml) {
+      event.respondWith(
+        fetch(event.request)
+          .then(res => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+            }
+            return res;
+          })
+          .catch(() => caches.match(event.request))
+      );
+      return;
+    }
     event.respondWith(
       caches.match(event.request).then(cached => {
         const fetched = fetch(event.request)
