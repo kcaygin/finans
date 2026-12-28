@@ -1,28 +1,28 @@
 {
-  "updatedAt": "2026-12-27T18:38:41.206Z",
+  "updatedAt": "2026-12-28T15:04:32.408Z",
   "ziraatKatilim": {
-    "altinAlis": 5296.0642,
-    "altinSatis": 6784.2667,
-    "gumusAlis": 62.5744,
-    "gumusSatis": 79.8602,
-    "fetchedAt": "2026-12-27T18:38:42.126Z",
+    "altinAlis": 5244.1861,
+    "altinSatis": 6693.3404,
+    "gumusAlis": 61.7843,
+    "gumusSatis": 78.5639,
+    "fetchedAt": "2026-12-28T15:04:33.403Z",
     "stale": false
   },
   "dunyaKatilim": {
-    "altinAlis": 5948.3424,
-    "altinSatis": 6032.4343,
-    "gumusAlis": 69.9539,
-    "gumusSatis": 71.0874,
-    "fetchedAt": "2026-12-27T18:38:43.980Z",
+    "altinAlis": 5918.1042,
+    "altinSatis": 5949.6244,
+    "gumusAlis": 69.2096,
+    "gumusSatis": 69.598,
+    "fetchedAt": "2026-12-28T15:04:35.313Z",
     "stale": false
   },
   "funds": {
     "EP1": {
-      "price": 1.207651,
+      "price": 1.211138,
       "title": "EMLAK KATILIM PORTFÖY PARA PİYASASI KATILIM (TL) FONU",
-      "date": "2026-12-25",
+      "date": "2026-12-28",
       "dailyReturn": 0.096,
-      "fetchedAt": "2026-12-27T18:38:44.547Z",
+      "fetchedAt": "2026-12-28T15:04:35.873Z",
       "stale": false
     }
   }
